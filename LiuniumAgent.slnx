@@ -1,0 +1,11 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/LiuniumAgent.ToolHost/LiuniumAgent.ToolHost.csproj" />
+    <Project Path="src/LiuniumAgent.Core/LiuniumAgent.Core.csproj" />
+    <Project Path="src/LiuniumAgent.Cli/LiuniumAgent.Cli.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/LiuniumAgent.ToolHost.Tests/LiuniumAgent.ToolHost.Tests.csproj" />
+    <Project Path="tests/LiuniumAgent.E2E.Tests/LiuniumAgent.E2E.Tests.csproj" />
+  </Folder>
+</Solution>

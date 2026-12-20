@@ -1,0 +1,125 @@
+namespace LiuniumAgent.Core;
+
+/// <summary>
+/// Resolves persistent data/config paths for LiuniumAgent (default ~/.config/liunium-agent/)
+/// and locates the frozen Liunium v0.1.0 kernel binaries & expert pack.
+/// </summary>
+public static class AgentPaths
+{
+    public const string HomeEnvVar = "LIUNIUM_AGENT_HOME";
+    public const string KernelDllEnvVar = "LIUNIUM_KERNEL_DLL";
+    public const string ExpertPackEnvVar = "LIUNIUM_EXPERTS_PACK";
+    public const string ToolHostEnvVar = "LIUNIUM_TOOLHOST_PATH";
+
+    public static string ResolveDataRoot(string? overridePath = null)
+    {
+        if (!string.IsNullOrWhiteSpace(overridePath))
+            return Path.GetFullPath(overridePath);
+
+        var env = Environment.GetEnvironmentVariable(HomeEnvVar);
+        if (!string.IsNullOrWhiteSpace(env))
+            return Path.GetFullPath(env);
+
+        var userProfile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        if (string.IsNullOrWhiteSpace(userProfile))
+            userProfile = Environment.CurrentDirectory;
+
+        return Path.Combine(userProfile, ".config", "liunium-agent");
+    }
+
+    public static string CanonicalizePath(string path)
+    {
+        var full = Path.GetFullPath(path.Trim());
+        if (OperatingSystem.IsMacOS())
+        {
+            if (full == "/var") return "/private/var";
+            if (full.StartsWith("/var/", StringComparison.Ordinal)) return "/private" + full;
+            if (full == "/tmp") return "/private/tmp";
+            if (full.StartsWith("/tmp/", StringComparison.Ordinal)) return "/private" + full;
+        }
+        return full.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+    }
+
+    public static string ConfigFile(string dataRoot) => Path.Combine(dataRoot, "agent.json");
+    public static string McpConfigFile(string dataRoot) => Path.Combine(dataRoot, "mcp.json");
+    public static string HostTokenFile(string dataRoot) => Path.Combine(dataRoot, "host-token");
+    public static string DatabaseFile(string dataRoot) => Path.Combine(dataRoot, "liunium.db");
+    public static string LogsDirectory(string dataRoot) => Path.Combine(dataRoot, "logs");
+
+    /// <summary>
+    /// Locates the frozen Liunium.Api.dll without modifying the upstream repository.
+    /// </summary>
+    public static string? LocateKernelDll(string? configuredPath = null)
+    {
+        foreach (var candidate in EnumerateCandidates(configuredPath, Environment.GetEnvironmentVariable(KernelDllEnvVar),
+            Path.Combine("Api", "bin", "Release", "net11.0", "Liunium.Api.dll"),
+            Path.Combine("Api", "bin", "Debug", "net11.0", "Liunium.Api.dll")))
+        {
+            if (File.Exists(candidate))
+                return Path.GetFullPath(candidate);
+        }
+        return null;
+    }
+
+    /// <summary>
+    /// Locates the frozen experts-agent-pack.json shipped with Liunium v0.1.0.
+    /// </summary>
+    public static string? LocateExpertsPack(string? configuredPath = null)
+    {
+        foreach (var candidate in EnumerateCandidates(configuredPath, Environment.GetEnvironmentVariable(ExpertPackEnvVar),
+            Path.Combine("Configuration", "experts-agent-pack.json")))
+        {
+            if (File.Exists(candidate))
+                return Path.GetFullPath(candidate);
+        }
+        return null;
+    }
+
+    /// <summary>
+    /// Locates the compiled LiuniumAgent.ToolHost apphost executable.
+    /// </summary>
+    public static string? LocateToolHostExecutable(string? configuredPath = null)
+    {
+        var exeName = OperatingSystem.IsWindows() ? "LiuniumAgent.ToolHost.exe" : "LiuniumAgent.ToolHost";
+        var candidates = new List<string>();
+        if (!string.IsNullOrWhiteSpace(configuredPath)) candidates.Add(configuredPath);
+        var env = Environment.GetEnvironmentVariable(ToolHostEnvVar);
+        if (!string.IsNullOrWhiteSpace(env)) candidates.Add(env);
+
+        // Next to the running CLI / Core binary.
+        candidates.Add(Path.Combine(AppContext.BaseDirectory, exeName));
+
+        // Walk up to find src/LiuniumAgent.ToolHost/bin/{Release|Debug}/net11.0/
+        for (var dir = new DirectoryInfo(AppContext.BaseDirectory); dir is not null; dir = dir.Parent)
+        {
+            var projDir = Path.Combine(dir.FullName, "src", "LiuniumAgent.ToolHost");
+            if (Directory.Exists(projDir))
+            {
+                candidates.Add(Path.Combine(projDir, "bin", "Release", "net11.0", exeName));
+                candidates.Add(Path.Combine(projDir, "bin", "Debug", "net11.0", exeName));
+            }
+        }
+
+        return candidates.FirstOrDefault(File.Exists) is { } found ? Path.GetFullPath(found) : null;
+    }
+
+    private static IEnumerable<string> EnumerateCandidates(string? configured, string? env, params string[] relativeUnderLiunium)
+    {
+        if (!string.IsNullOrWhiteSpace(configured)) yield return configured;
+        if (!string.IsNullOrWhiteSpace(env)) yield return env;
+
+        // Walk upward from AppContext.BaseDirectory and CurrentDirectory looking for sibling "Liunium".
+        foreach (var start in new[] { AppContext.BaseDirectory, Environment.CurrentDirectory })
+        {
+            for (var dir = new DirectoryInfo(start); dir is not null; dir = dir.Parent)
+            {
+                var liuniumSibling = Path.Combine(dir.FullName, "Liunium");
+                if (Directory.Exists(liuniumSibling))
+                {
+                    foreach (var rel in relativeUnderLiunium)
+                        yield return Path.Combine(liuniumSibling, rel);
+                }
+            }
+        }
+    }
+}

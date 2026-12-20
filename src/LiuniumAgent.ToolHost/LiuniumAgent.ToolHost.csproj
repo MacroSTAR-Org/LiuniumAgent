@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <AssemblyName>LiuniumAgent.ToolHost</AssemblyName>
+    <RootNamespace>LiuniumAgent.ToolHost</RootNamespace>
+    <Description>Governed external tool host speaking Liunium v0.1.0 stdio JSON-line v2 wire protocol.</Description>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Liunium.Contracts" Version="0.1.0" />
+    <PackageReference Include="Liunium.Abstractions" Version="0.1.0" />
+  </ItemGroup>
+</Project>

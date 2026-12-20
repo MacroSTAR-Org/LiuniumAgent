@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <AssemblyName>liunium-agent</AssemblyName>
+    <RootNamespace>LiuniumAgent.Cli</RootNamespace>
+    <Description>Interactive CLI/TUI client and one-click launcher for LiuniumAgent v0.1.0.</Description>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\LiuniumAgent.Core\LiuniumAgent.Core.csproj" />
+    <ProjectReference Include="..\LiuniumAgent.ToolHost\LiuniumAgent.ToolHost.csproj" />
+  </ItemGroup>
+</Project>

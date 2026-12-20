@@ -1,0 +1,15 @@
+bin/
+obj/
+*.user
+*.suo
+.DS_Store
+*.db
+*.db-shm
+*.db-wal
+*.log
+.liunium-agent/
+host-token
+config/agent.local.json
+config/mcp.local.json
+artifacts/
+TestResults/

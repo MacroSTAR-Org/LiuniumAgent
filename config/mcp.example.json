@@ -1,0 +1,10 @@
+{
+  "servers": {
+    "filesystem-example": {
+      "enabled": false,
+      "command": "npx",
+      "args": ["-y", "@modelcontextprotocol/server-filesystem", "/path/to/allowed/dir"],
+      "env": {}
+    }
+  }
+}

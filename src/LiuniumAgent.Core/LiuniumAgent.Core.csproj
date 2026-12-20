@@ -1,0 +1,10 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <AssemblyName>LiuniumAgent.Core</AssemblyName>
+    <RootNamespace>LiuniumAgent.Core</RootNamespace>
+    <Description>Launcher, configuration manager, and typed HTTP/SSE client for the frozen Liunium v0.1.0 kernel.</Description>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Liunium.Contracts" Version="0.1.0" />
+  </ItemGroup>
+</Project>

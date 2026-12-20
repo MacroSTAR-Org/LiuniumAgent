@@ -1,0 +1,11 @@
+{
+  "default_mode": "experts-core",
+  "default_workspace": null,
+  "preferred_port": 0,
+  "kernel_dll_path": null,
+  "experts_pack_path": null,
+  "tool_host_path": null,
+  "model_health_enabled": true,
+  "model_health_failure_threshold": 2,
+  "model_health_cooldown_seconds": 120
+}
