@@ -45,6 +45,9 @@ public sealed class AgentConfig
     [JsonPropertyName("model_health_cooldown_seconds")]
     public int ModelHealthCooldownSeconds { get; set; } = 120;
 
+    [JsonPropertyName("magpie")]
+    public MagpieConfig? Magpie { get; set; }
+
     public static AgentConfig Load(string dataRoot)
     {
         var path = AgentPaths.ConfigFile(dataRoot);
@@ -68,6 +71,14 @@ public sealed class AgentConfig
         var path = AgentPaths.ConfigFile(dataRoot);
         var json = JsonSerializer.Serialize(this, JsonOptions);
         File.WriteAllText(path, json + Environment.NewLine, new UTF8Encoding(false));
+        if (!OperatingSystem.IsWindows())
+        {
+            try
+            {
+                File.SetUnixFileMode(path, UnixFileMode.UserRead | UnixFileMode.UserWrite);
+            }
+            catch { }
+        }
     }
 
     /// <summary>

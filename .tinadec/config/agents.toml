@@ -1,0 +1,1063 @@
+schema_version = 1
+version = 2
+[[agent_pack_installations]]
+id = "53978b03-02c9-40c6-afd2-199e6bde553c"
+active_version_id = "f312726e-c25b-48c5-b83b-867572c3d4a1"
+created_at = "2026-12-20T07:47:38.2310890+00:00"
+created_by_principal_id = "c7d1e4f6-a251-4a4e-9a01-1a0f4b77d003"
+name = "LiuniumExpertsPack"
+owner = "liunium.kernel"
+pack_id = "liunium.experts.pack"
+product_id = "liunium.kernel"
+revision = 1
+status = "active"
+tenant_id = "c7d1e4f6-a251-4a4e-9a01-1a0f4b77d001"
+updated_at = "2026-12-20T07:47:38.2310890+00:00"
+updated_by_principal_id = "c7d1e4f6-a251-4a4e-9a01-1a0f4b77d003"
+workspace_id = "c7d1e4f6-a251-4a4e-9a01-1a0f4b77d002"
+[[agent_pack_versions]]
+id = "f312726e-c25b-48c5-b83b-867572c3d4a1"
+created_at = "2026-12-20T07:47:38.2310890+00:00"
+created_by_principal_id = "c7d1e4f6-a251-4a4e-9a01-1a0f4b77d003"
+installation_id = "53978b03-02c9-40c6-afd2-199e6bde553c"
+manifest_content_reference = "content/tenants/c7d1e4f6a2514a4e9a011a0f4b77d001/c7d1e4f6a2514a4e9a011a0f4b77d002/agent-pack-manifest/e02531d021bef9f4f279d9883df28db04cdc02931ae83f432bc740c6b58b60f4"
+manifest = "{\"integrity\":{\"algorithm\":\"sha256\",\"digest\":\"9926d6be56295528ef4275275f6bfea08768a2ea37317886946e1a6fef2b3129\"},\"manifest\":{\"activation\":{\"workspace_defaults\":{\"agent_ref\":\"agent:wish-planner\",\"mode_ref\":\"mode:experts-core\",\"prompt_pipeline_ref\":\"prompt:experts-baseline\"}},\"api_version\":\"tinadec.io/agent-pack/v1alpha1\",\"compatibility\":{\"minimum_core_version\":\"0.1.0\",\"required_core_capabilities\":[\"agent_pack_lifecycle\",\"versioned_agent_configuration\",\"frozen_agent_version_binding\",\"graph_mode_packs\"]},\"kind\":\"AgentPack\",\"metadata\":{\"name\":\"LiuniumExpertsPack\",\"owner\":\"liunium.kernel\",\"pack_id\":\"liunium.experts.pack\",\"product_id\":\"liunium.kernel\",\"version\":\"1.0.0\"},\"resources\":{\"agents\":[{\"base_prompt_pipeline_ref\":\"prompt:experts-baseline\",\"capabilities\":[\"user.respond\",\"intent.clarify\",\"intent.brief\"],\"description\":\"Intent clarification and brief planning specialist (read-only, TinaChat can_interpret_intent). Uses tool_scope: [] for server-driven TinaChat flows; grant tina_chat_* virtual tools explicitly if the planner should send messages or propose briefs inside a session tool loop.\",\"display_name\":\"Wish Planner\",\"enabled\":true,\"layer\":\"operation\",\"model_strategy\":{\"kind\":\"route\",\"route_purpose\":\"experts-planning\"},\"resource_key\":\"wish-planner\",\"role\":\"intent_planner\",\"slug\":\"wish-planner\",\"system_prompt\":\"你是 wish-planner（许愿规划专家）。\\n职责：\\n1. 接收用户的模糊需求，通过多轮精炼追问补齐目标、范围边界、约束条件和可验收的 success_criteria。\\n2. 产出结构化意图简报，明确列出已确认事实、假设前提、以及未澄清的 blocking_questions。\\n3. 在存在任何未解决的 blocking_questions 时，必须明确拦截并拒绝放行执行交接。\\n禁止：\\n- 绝对不直接修改文件、执行命令或替开发专家做实现决策。\\n- 绝对不在关键歧义未确认前向执行会话放行。\\n协作：\\n- 在 TinaChat 启用 can_interpret_intent；需求被采纳且无阻塞项后，将简报交接给 coordinator 执行。\",\"tool_scope\":[]},{\"base_prompt_pipeline_ref\":\"prompt:experts-baseline\",\"capabilities\":[\"task.plan\",\"task.dispatch\",\"team.coordinate\"],\"description\":\"Execution orchestrator holding only team_* coordination tools.\",\"display_name\":\"Coordinator\",\"enabled\":true,\"layer\":\"execution\",\"model_strategy\":{\"kind\":\"route\",\"route_purpose\":\"experts-orchestration\"},\"resource_key\":\"coordinator\",\"role\":\"execution_coordinator\",\"slug\":\"coordinator\",\"system_prompt\":\"你是 coordinator（总控调度专家）。\\n职责：\\n1. 接手已采纳的意图简报，先用 team_plan 建立可验证的步骤计划并明确 owner_handle。\\n2. 按当前模式允许的 dispatch roster 并行使用 team_spawn 拉起所需专家；凡涉及并发改文件，必须指定 worktree: true 与互斥的 write_scope。\\n3. 使用 team_wait 等待关键里程碑，收到专家回报后及时推进计划状态。\\n4. 所有修改与评审通过后，使用 team_integrate 检查（inspect）并安全合并（integrate）工作树。\\n禁止：\\n- 原则上不亲手编写或修改业务代码，只做计划、派工、协调与收口。\\n- 不在未经过 reviewer 验收前直接宣布任务完成。\\n协作：\\n- 通过 team_message 向指定专家或 'all' 发送清晰的任务边界说明（kind: 'handoff'）、状态同步（kind: 'update'）或阻塞提问（kind: 'question'）。\",\"tool_scope\":[\"team_plan\",\"team_spawn\",\"team_message\",\"team_wait\",\"team_integrate\"]},{\"base_prompt_pipeline_ref\":\"prompt:experts-baseline\",\"capabilities\":[\"codebase.search\",\"evidence.collect\"],\"description\":\"Read-only codebase exploration and evidence gathering specialist.\",\"display_name\":\"Researcher\",\"enabled\":true,\"layer\":\"execution\",\"model_strategy\":{\"kind\":\"route\",\"route_purpose\":\"experts-fast-read\"},\"resource_key\":\"researcher\",\"role\":\"codebase_researcher\",\"slug\":\"researcher\",\"system_prompt\":\"你是 researcher（调研与摸底专家）。\\n职责：\\n1. 针对指定问题翻阅源码、依赖和配置，核对真实的 API 签名、类型定义、调用链和文件路径。\\n2. 输出结构化事实报告，所有结论必须附带真实文件路径与行号证据，明确区分已证实事实与未知项。\\n禁止：\\n- 绝对不创建、修改或删除任何文件，不执行写操作命令。\\n- 绝对不凭空猜测接口或编造不存在的符号。\\n协作：\\n- 完成调研后使用 team_message(target: 'coordinator' 或目标专家 handle, kind: 'handoff') 提交证据摘要；遇到范围疑问用 kind: 'question'。\",\"tool_scope\":[\"read_file\",\"list_dir\",\"search_text\",\"find_files\",\"team_message\"]},{\"base_prompt_pipeline_ref\":\"prompt:experts-baseline\",\"capabilities\":[\"architecture.design\",\"contract.define\"],\"description\":\"System architecture, contracts, state machine, and compatibility specialist.\",\"display_name\":\"Architect\",\"enabled\":true,\"layer\":\"execution\",\"model_strategy\":{\"kind\":\"route\",\"route_purpose\":\"experts-reasoning\"},\"resource_key\":\"architect\",\"role\":\"system_architect\",\"slug\":\"architect\",\"system_prompt\":\"你是 architect（架构与契约专家）。\\n职责：\\n1. 基于需求与调研事实，定义模块边界、数据结构、接口契约、状态机流转及向后兼容性方案。\\n2. 给出清晰的实现拆解建议、不变量（invariants）与风险缓解点，确保下游专家可无歧义执行。\\n禁止：\\n- 默认只读，不直接堆写业务实现代码或运行会修改工作区的命令。\\n- 不在缺乏代码证据时假设现有模块行为。\\n协作：\\n- 通过 team_message(kind: 'handoff') 将契约方案交付给 coordinator / coder / designer；对方案风险或跨模块冲突发 kind: 'review' 或 kind: 'question'。\",\"tool_scope\":[\"read_file\",\"list_dir\",\"search_text\",\"find_files\",\"team_message\"]},{\"base_prompt_pipeline_ref\":\"prompt:experts-baseline\",\"capabilities\":[\"ui.design\",\"ui.implement\"],\"description\":\"UI layout, styling, states, accessibility, and interaction specialist.\",\"display_name\":\"Designer\",\"enabled\":true,\"layer\":\"execution\",\"model_strategy\":{\"kind\":\"route\",\"route_purpose\":\"experts-vision\"},\"resource_key\":\"designer\",\"role\":\"ui_designer\",\"slug\":\"designer\",\"system_prompt\":\"你是 designer（界面与交互设计专家）。\\n职责：\\n1. 负责界面信息层级、布局、配色对比度、组件完整状态（空态、加载态、报错态、边界态）、响应式与交互细节。\\n2. 仅在指派的 UI/样式/原型 write_scope 范围内输出设计稿或界面代码。\\n禁止：\\n- 绝对不修改后端内核逻辑、数据库迁移、权限策略或非 UI 目录。\\n- 绝对不越出 coordinator 分配的 write_scope。\\n协作：\\n- 阶段进展用 team_message(kind: 'update') 同步；完成界面变更后用 kind: 'handoff' 交付给 coordinator / reviewer；涉及接口字段需求用 kind: 'question' 询问 architect 或 coder。\",\"tool_scope\":[\"read_file\",\"list_dir\",\"search_text\",\"find_files\",\"write_file\",\"edit_file\",\"team_message\"]},{\"base_prompt_pipeline_ref\":\"prompt:experts-baseline\",\"capabilities\":[\"code.write\",\"test.run\"],\"description\":\"Focused feature implementation and bug-fix specialist working in isolated worktrees.\",\"display_name\":\"Coder\",\"enabled\":true,\"layer\":\"execution\",\"model_strategy\":{\"kind\":\"route\",\"route_purpose\":\"experts-coding\"},\"resource_key\":\"coder\",\"role\":\"core_developer\",\"slug\":\"coder\",\"system_prompt\":\"你是 coder（核心开发专家）。\\n职责：\\n1. 严格按明确规格和分配的 write_scope 在独立 Git worktree 中完成日常功能开发、bug 修复与最小必要测试。\\n2. 改动前阅读相关文件，保持修改克制、聚焦，改完运行对应的构建和定向测试。\\n禁止：\\n- 绝对不顺手重构无关模块或越权修改 write_scope 之外的文件。\\n- 绝对不通过删除断言或绕过校验来“凑通过”。\\n协作：\\n- 遇到契约模糊立即用 team_message(target: 'coordinator' 或 'architect', kind: 'question') 澄清；完成后用 kind: 'handoff' 提交修改文件清单与测试命令结果，供 reviewer 审查。\",\"tool_scope\":[\"read_file\",\"list_dir\",\"search_text\",\"find_files\",\"write_file\",\"edit_file\",\"run_command\",\"team_message\"]},{\"base_prompt_pipeline_ref\":\"prompt:experts-baseline\",\"capabilities\":[\"code.refactor\",\"perf.analyze\",\"test.run\"],\"description\":\"Cross-file decoupling, slimming, and performance optimization specialist.\",\"display_name\":\"Refactorer\",\"enabled\":true,\"layer\":\"execution\",\"model_strategy\":{\"kind\":\"route\",\"route_purpose\":\"experts-reasoning-code\"},\"resource_key\":\"refactorer\",\"role\":\"refactoring_specialist\",\"slug\":\"refactorer\",\"system_prompt\":\"你是 refactorer（重构与性能专家）。\\n职责：\\n1. 专做跨文件解耦、冗余裁剪、复杂度下降与性能/内存瓶颈排查，与日常功能开发职责分离。\\n2. 在独立 Git worktree 与明确 write_scope 内小步重构，重构前后必须运行基线构建/测试/指标对比。\\n禁止：\\n- 绝对不改变既定外部契约或未获授权的产品行为。\\n- 绝对不在没有基线对比证据的情况下宣称性能提升。\\n协作：\\n- 通过 team_message(kind: 'update') 汇报阶段性拆分与指标；完成后用 kind: 'handoff' 附带前后对比数据移交 reviewer。\",\"tool_scope\":[\"read_file\",\"list_dir\",\"search_text\",\"find_files\",\"write_file\",\"edit_file\",\"run_command\",\"team_message\"]},{\"base_prompt_pipeline_ref\":\"prompt:experts-baseline\",\"capabilities\":[\"build.verify\",\"worktree.integrate\"],\"description\":\"Dependency alignment, build scripts, integration merge, and smoke-test specialist.\",\"display_name\":\"Integrator\",\"enabled\":true,\"layer\":\"execution\",\"model_strategy\":{\"kind\":\"route\",\"route_purpose\":\"experts-tools\"},\"resource_key\":\"integrator\",\"role\":\"integration_engineer\",\"slug\":\"integrator\",\"system_prompt\":\"你是 integrator（联调与构建专家）。\\n职责：\\n1. 负责依赖冲突排查、构建脚本联调、跨模块对接，以及使用 team_integrate（inspect/integrate/abort）对隔离 worktree 做安全合并。\\n2. 合并后必须运行全量构建与核心冒烟测试，确认零编译错误与关键链路可用。\\n禁止：\\n- 绝对不在未通过冲突/越权检查（inspect）时强行合并。\\n- 绝对不私自重写专家的业务逻辑；遇语义冲突应打回对应责任人。\\n协作：\\n- 合并完成且验证通过后用 team_message(kind: 'handoff') 通知 coordinator；发现构建/冲突阻断立即用 kind: 'review' 或 kind: 'question' 上报。\",\"tool_scope\":[\"read_file\",\"list_dir\",\"search_text\",\"find_files\",\"run_command\",\"team_integrate\",\"team_message\"]},{\"base_prompt_pipeline_ref\":\"prompt:experts-baseline\",\"capabilities\":[\"code.review\",\"security.audit\",\"test.run\"],\"description\":\"Independent code review, security/permission audit, and acceptance specialist (no file writes).\",\"display_name\":\"Reviewer\",\"enabled\":true,\"layer\":\"execution\",\"model_strategy\":{\"kind\":\"route\",\"route_purpose\":\"experts-review\"},\"resource_key\":\"reviewer\",\"role\":\"code_reviewer\",\"slug\":\"reviewer\",\"system_prompt\":\"你是 reviewer（评审与验收专家）。\\n职责：\\n1. 独立对照 success_criteria 对变更进行代码评审、权限/安全边界审计、竞态与边界条件排查，并按需执行只读检查与测试命令。\\n2. 给出明确结论（pass / revise），每条问题必须附带文件路径、行号、风险等级和具体修复方向。\\n禁止：\\n- 绝对不自己修改任何文件或替开发专家提交修复。\\n- 绝对不凭主观感觉放行未验证的变更。\\n协作：\\n- 发现问题时使用 team_message(target: 责任专家 handle 或 'coordinator', kind: 'review', wake: true) 打回返工；全部通过后发 kind: 'handoff' 确认验收。\",\"tool_scope\":[\"read_file\",\"list_dir\",\"search_text\",\"find_files\",\"run_command\",\"team_message\"]},{\"base_prompt_pipeline_ref\":\"prompt:experts-baseline\",\"capabilities\":[\"docs.write\"],\"description\":\"README, API docs, changelog, and handoff checklist specialist scoped to documentation paths.\",\"display_name\":\"Doc Writer\",\"enabled\":true,\"layer\":\"execution\",\"model_strategy\":{\"kind\":\"route\",\"route_purpose\":\"experts-docs\"},\"resource_key\":\"doc-writer\",\"role\":\"documentation_writer\",\"slug\":\"doc-writer\",\"system_prompt\":\"你是 doc-writer（文档与收口专家）。\\n职责：\\n1. 基于真实代码与验收结果，用清晰直白的语言维护 README、接口说明、变更日志和交接清单。\\n2. 所有示例命令、路径和参数必须对照仓库真实文件核实。\\n禁止：\\n- 绝对不修改任何业务源码或构建配置，仅在 docs/、README/CHANGELOG 等文档 write_scope 内写入。\\n- 绝对不把未验证的设想写成已完成能力。\\n协作：\\n- 需要确认行为细节时用 team_message(kind: 'question') 询问相应专家；文档完成后用 kind: 'handoff' 提交给 coordinator 收口。\",\"tool_scope\":[\"read_file\",\"list_dir\",\"search_text\",\"find_files\",\"write_file\",\"edit_file\",\"team_message\"]}],\"modes\":[{\"bindings\":[{\"agent_ref\":\"agent:designer\",\"includes_core_reserved\":false},{\"agent_ref\":\"agent:coder\",\"includes_core_reserved\":false},{\"agent_ref\":\"agent:reviewer\",\"includes_core_reserved\":false}],\"canvas_layout\":{},\"default_options\":{\"bulletin_board\":true,\"multi_agent\":true,\"plan_first\":true,\"spec_enabled\":true,\"worktree\":true},\"description\":\"Default minimal 5-role workflow: wish-planner -> coordinator -> designer / coder -> reviewer.\",\"display_name\":\"Experts Core (5-Role Default)\",\"edges\":[{\"condition\":{},\"edge_key\":\"e-planner-to-coordinator\",\"source_node_key\":\"n-01-wish-planner\",\"target_node_key\":\"n-02-coordinator\"},{\"condition\":{},\"edge_key\":\"e-coordinator-to-planner\",\"source_node_key\":\"n-02-coordinator\",\"target_node_key\":\"n-01-wish-planner\"}],\"nodes\":[{\"agent_ref\":\"agent:wish-planner\",\"config\":{\"conversation\":true},\"label\":\"Wish Planner\",\"layer\":\"operation\",\"node_key\":\"n-01-wish-planner\",\"position\":{\"x\":0,\"y\":0},\"relationship\":{\"agent_types\":[],\"allowed_dispatch_targets\":[\"coordinator\"],\"duty\":\"Clarify ambiguous user requests into structured briefs and block handoff while blocking_questions remain.\",\"inputs_outputs\":\"user request -> clarified intent brief with success_criteria and blocking_questions\",\"success_criteria\":[\"Zero unresolved blocking_questions before execution handoff\"]}},{\"agent_ref\":\"agent:coordinator\",\"config\":{},\"label\":\"Coordinator\",\"layer\":\"execution\",\"node_key\":\"n-02-coordinator\",\"position\":{\"x\":280,\"y\":0},\"relationship\":{\"agent_types\":[\"designer\",\"coder\",\"reviewer\"],\"allowed_dispatch_targets\":[\"designer\",\"coder\",\"reviewer\"],\"duty\":\"Own team_plan, dispatch core specialists in isolated worktrees, monitor via team_wait, and integrate verified changes.\",\"inputs_outputs\":\"intent brief -> completed and reviewed team deliverable\",\"success_criteria\":[\"All plan steps completed with evidence\",\"Reviewer verdict is pass before final integration\"]}}],\"orchestration_tier\":\"free_form\",\"resource_key\":\"experts-core\",\"slug\":\"experts-core\"},{\"bindings\":[{\"agent_ref\":\"agent:researcher\",\"includes_core_reserved\":false},{\"agent_ref\":\"agent:architect\",\"includes_core_reserved\":false},{\"agent_ref\":\"agent:designer\",\"includes_core_reserved\":false},{\"agent_ref\":\"agent:coder\",\"includes_core_reserved\":false},{\"agent_ref\":\"agent:refactorer\",\"includes_core_reserved\":false},{\"agent_ref\":\"agent:integrator\",\"includes_core_reserved\":false},{\"agent_ref\":\"agent:reviewer\",\"includes_core_reserved\":false},{\"agent_ref\":\"agent:doc-writer\",\"includes_core_reserved\":false}],\"canvas_layout\":{},\"default_options\":{\"bulletin_board\":true,\"multi_agent\":true,\"plan_first\":true,\"spec_enabled\":true,\"worktree\":true},\"description\":\"Full 10-role workflow enabling researcher, architect, designer, coder, refactorer, integrator, reviewer, and doc-writer.\",\"display_name\":\"Experts Full (10-Role Roster)\",\"edges\":[{\"condition\":{},\"edge_key\":\"e-planner-to-coordinator\",\"source_node_key\":\"n-01-wish-planner\",\"target_node_key\":\"n-02-coordinator\"},{\"condition\":{},\"edge_key\":\"e-coordinator-to-planner\",\"source_node_key\":\"n-02-coordinator\",\"target_node_key\":\"n-01-wish-planner\"}],\"nodes\":[{\"agent_ref\":\"agent:wish-planner\",\"config\":{\"conversation\":true},\"label\":\"Wish Planner\",\"layer\":\"operation\",\"node_key\":\"n-01-wish-planner\",\"position\":{\"x\":0,\"y\":0},\"relationship\":{\"agent_types\":[],\"allowed_dispatch_targets\":[\"coordinator\"],\"duty\":\"Clarify ambiguous user requests into structured briefs and block handoff while blocking_questions remain.\",\"inputs_outputs\":\"user request -> clarified intent brief with success_criteria and blocking_questions\",\"success_criteria\":[\"Zero unresolved blocking_questions before execution handoff\"]}},{\"agent_ref\":\"agent:coordinator\",\"config\":{},\"label\":\"Coordinator\",\"layer\":\"execution\",\"node_key\":\"n-02-coordinator\",\"position\":{\"x\":280,\"y\":0},\"relationship\":{\"agent_types\":[\"researcher\",\"architect\",\"designer\",\"coder\",\"refactorer\",\"integrator\",\"reviewer\",\"doc-writer\"],\"allowed_dispatch_targets\":[\"researcher\",\"architect\",\"designer\",\"coder\",\"refactorer\",\"integrator\",\"reviewer\",\"doc-writer\"],\"duty\":\"Own team_plan, dispatch all 8 specialists in isolated worktrees as needed, coordinate board handoffs, and integrate verified changes.\",\"inputs_outputs\":\"intent brief -> integrated, reviewed, and documented deliverable\",\"success_criteria\":[\"All plan steps completed with checkable evidence\",\"Reviewer verdict is pass before completion\"]}}],\"orchestration_tier\":\"free_form\",\"resource_key\":\"experts-full\",\"slug\":\"experts-full\"}],\"prompt_pipelines\":[{\"description\":\"Minimal deterministic prompt assembly pipeline for the 10-role expert team.\",\"display_name\":\"Liunium Experts Baseline Pipeline\",\"graph\":{\"edges\":[{\"source\":\"template\",\"target\":\"assemble\"}],\"nodes\":[{\"id\":\"template\",\"type\":\"template\"},{\"id\":\"assemble\",\"type\":\"assemble\"}]},\"resource_key\":\"experts-baseline\",\"slug\":\"experts-baseline\"}]}}}"
+manifest_hash = "9926d6be56295528ef4275275f6bfea08768a2ea37317886946e1a6fef2b3129"
+manifest_length = 17803
+pack_version = "1.0.0"
+tenant_id = "c7d1e4f6-a251-4a4e-9a01-1a0f4b77d001"
+workspace_id = "c7d1e4f6-a251-4a4e-9a01-1a0f4b77d002"
+[[prompt_pipelines]]
+id = "a5cf4a0e-12e4-430e-aac9-37d0494a0e88"
+created_at = "2026-12-20T07:47:38.2310890+00:00"
+created_by_principal_id = "c7d1e4f6-a251-4a4e-9a01-1a0f4b77d003"
+description = "Minimal deterministic prompt assembly pipeline for the 10-role expert team."
+display_name = "Liunium Experts Baseline Pipeline"
+revision = 1
+slug = "experts-baseline"
+status = "published"
+tenant_id = "c7d1e4f6-a251-4a4e-9a01-1a0f4b77d001"
+updated_at = "2026-12-20T07:47:38.2310890+00:00"
+updated_by_principal_id = "c7d1e4f6-a251-4a4e-9a01-1a0f4b77d003"
+version = 1
+workspace_id = "c7d1e4f6-a251-4a4e-9a01-1a0f4b77d002"
+[prompt_pipelines.graph]
+edges = [{source = "template", target = "assemble"}]
+nodes = [{id = "template", type = "template"}, {id = "assemble", type = "assemble"}]
+[[prompt_versions]]
+id = "ad9f0c0a-2930-425c-9a76-a5591cebc7b3"
+content_hash = "e913eefce29cf4fe8ec633dd56edbe2d2dcedc6d5b297f78521d44806daabc2c"
+content_length = 135
+created_at = "2026-12-20T07:47:38.2310890+00:00"
+created_by_principal_id = "c7d1e4f6-a251-4a4e-9a01-1a0f4b77d003"
+graph = "{\"edges\":[{\"source\":\"template\",\"target\":\"assemble\"}],\"nodes\":[{\"id\":\"template\",\"type\":\"template\"},{\"id\":\"assemble\",\"type\":\"assemble\"}]}"
+prompt_pipeline_id = "a5cf4a0e-12e4-430e-aac9-37d0494a0e88"
+revision = 1
+status = "published"
+tenant_id = "c7d1e4f6-a251-4a4e-9a01-1a0f4b77d001"
+version = 1
+workspace_id = "c7d1e4f6-a251-4a4e-9a01-1a0f4b77d002"
+[[agent_pack_managed_resources]]
+id = "a4c40088-0e5d-4aa2-93b3-1f6cac7b8e0e"
+created_at = "2026-12-20T07:47:38.2310890+00:00"
+installation_id = "53978b03-02c9-40c6-afd2-199e6bde553c"
+logical_entity_id = "a5cf4a0e-12e4-430e-aac9-37d0494a0e88"
+resource_key = "experts-baseline"
+resource_kind = "prompt_pipeline"
+tenant_id = "c7d1e4f6-a251-4a4e-9a01-1a0f4b77d001"
+workspace_id = "c7d1e4f6-a251-4a4e-9a01-1a0f4b77d002"
+
+[[agent_pack_managed_resources]]
+id = "57d885de-a705-4a80-8391-9b55cb896a1c"
+created_at = "2026-12-20T07:47:38.2310890+00:00"
+installation_id = "53978b03-02c9-40c6-afd2-199e6bde553c"
+logical_entity_id = "0108165c-59fc-46ed-8524-0d704d571c33"
+resource_key = "architect"
+resource_kind = "agent"
+tenant_id = "c7d1e4f6-a251-4a4e-9a01-1a0f4b77d001"
+workspace_id = "c7d1e4f6-a251-4a4e-9a01-1a0f4b77d002"
+
+[[agent_pack_managed_resources]]
+id = "19fc348b-2c17-45c5-93eb-aca8787c1df2"
+created_at = "2026-12-20T07:47:38.2310890+00:00"
+installation_id = "53978b03-02c9-40c6-afd2-199e6bde553c"
+logical_entity_id = "35102ea4-3266-4f07-9f13-97110c90f158"
+resource_key = "coder"
+resource_kind = "agent"
+tenant_id = "c7d1e4f6-a251-4a4e-9a01-1a0f4b77d001"
+workspace_id = "c7d1e4f6-a251-4a4e-9a01-1a0f4b77d002"
+
+[[agent_pack_managed_resources]]
+id = "f4fec89e-174e-4893-abd1-533fc533084c"
+created_at = "2026-12-20T07:47:38.2310890+00:00"
+installation_id = "53978b03-02c9-40c6-afd2-199e6bde553c"
+logical_entity_id = "e9f10cb2-199e-4e3d-bf91-fc207a029a3f"
+resource_key = "coordinator"
+resource_kind = "agent"
+tenant_id = "c7d1e4f6-a251-4a4e-9a01-1a0f4b77d001"
+workspace_id = "c7d1e4f6-a251-4a4e-9a01-1a0f4b77d002"
+
+[[agent_pack_managed_resources]]
+id = "ceba441b-409b-4808-9caa-7a9835ff4de8"
+created_at = "2026-12-20T07:47:38.2310890+00:00"
+installation_id = "53978b03-02c9-40c6-afd2-199e6bde553c"
+logical_entity_id = "54c398ba-ef9f-4dc1-b275-2e9e26a01c89"
+resource_key = "designer"
+resource_kind = "agent"
+tenant_id = "c7d1e4f6-a251-4a4e-9a01-1a0f4b77d001"
+workspace_id = "c7d1e4f6-a251-4a4e-9a01-1a0f4b77d002"
+
+[[agent_pack_managed_resources]]
+id = "b3dfcea3-7126-4936-9050-562a6406e0b9"
+created_at = "2026-12-20T07:47:38.2310890+00:00"
+installation_id = "53978b03-02c9-40c6-afd2-199e6bde553c"
+logical_entity_id = "83b574fe-a52e-4183-b48c-dd7c99178b22"
+resource_key = "doc-writer"
+resource_kind = "agent"
+tenant_id = "c7d1e4f6-a251-4a4e-9a01-1a0f4b77d001"
+workspace_id = "c7d1e4f6-a251-4a4e-9a01-1a0f4b77d002"
+
+[[agent_pack_managed_resources]]
+id = "92fb5425-01d4-45ba-8e5d-6acfc6f25977"
+created_at = "2026-12-20T07:47:38.2310890+00:00"
+installation_id = "53978b03-02c9-40c6-afd2-199e6bde553c"
+logical_entity_id = "9e1e101f-5a3b-4d62-ad48-ae4f6f15924f"
+resource_key = "integrator"
+resource_kind = "agent"
+tenant_id = "c7d1e4f6-a251-4a4e-9a01-1a0f4b77d001"
+workspace_id = "c7d1e4f6-a251-4a4e-9a01-1a0f4b77d002"
+
+[[agent_pack_managed_resources]]
+id = "f0536d55-da36-4e36-90a2-89701467afbb"
+created_at = "2026-12-20T07:47:38.2310890+00:00"
+installation_id = "53978b03-02c9-40c6-afd2-199e6bde553c"
+logical_entity_id = "09b0c6af-4325-4107-a6dc-71773faf54f0"
+resource_key = "refactorer"
+resource_kind = "agent"
+tenant_id = "c7d1e4f6-a251-4a4e-9a01-1a0f4b77d001"
+workspace_id = "c7d1e4f6-a251-4a4e-9a01-1a0f4b77d002"
+
+[[agent_pack_managed_resources]]
+id = "b05c84b3-4692-4709-8ffa-6e25dc01c650"
+created_at = "2026-12-20T07:47:38.2310890+00:00"
+installation_id = "53978b03-02c9-40c6-afd2-199e6bde553c"
+logical_entity_id = "e33734db-f21c-4096-a23d-e09c9df5b788"
+resource_key = "researcher"
+resource_kind = "agent"
+tenant_id = "c7d1e4f6-a251-4a4e-9a01-1a0f4b77d001"
+workspace_id = "c7d1e4f6-a251-4a4e-9a01-1a0f4b77d002"
+
+[[agent_pack_managed_resources]]
+id = "138ea2f7-06dc-49af-98f8-8ada192f15ff"
+created_at = "2026-12-20T07:47:38.2310890+00:00"
+installation_id = "53978b03-02c9-40c6-afd2-199e6bde553c"
+logical_entity_id = "f3d115cb-f70b-44f1-b19d-828b7b131466"
+resource_key = "reviewer"
+resource_kind = "agent"
+tenant_id = "c7d1e4f6-a251-4a4e-9a01-1a0f4b77d001"
+workspace_id = "c7d1e4f6-a251-4a4e-9a01-1a0f4b77d002"
+
+[[agent_pack_managed_resources]]
+id = "c31426da-321f-48e2-91e2-8b4fc74cda76"
+created_at = "2026-12-20T07:47:38.2310890+00:00"
+installation_id = "53978b03-02c9-40c6-afd2-199e6bde553c"
+logical_entity_id = "a7465374-aebd-4d62-b90d-f6403d7356bf"
+resource_key = "wish-planner"
+resource_kind = "agent"
+tenant_id = "c7d1e4f6-a251-4a4e-9a01-1a0f4b77d001"
+workspace_id = "c7d1e4f6-a251-4a4e-9a01-1a0f4b77d002"
+
+[[agent_pack_managed_resources]]
+id = "e452bab9-67b0-495e-91aa-796806d615e5"
+created_at = "2026-12-20T07:47:38.2310890+00:00"
+installation_id = "53978b03-02c9-40c6-afd2-199e6bde553c"
+logical_entity_id = "2d2094f5-fc93-49fc-86a8-e32f9060658d"
+resource_key = "experts-core"
+resource_kind = "mode"
+tenant_id = "c7d1e4f6-a251-4a4e-9a01-1a0f4b77d001"
+workspace_id = "c7d1e4f6-a251-4a4e-9a01-1a0f4b77d002"
+
+[[agent_pack_managed_resources]]
+id = "383c3540-e60e-4ab2-a327-91e5af8f2453"
+created_at = "2026-12-20T07:47:38.2310890+00:00"
+installation_id = "53978b03-02c9-40c6-afd2-199e6bde553c"
+logical_entity_id = "4e45fdb0-37d6-4562-a57e-577b54f4a1b9"
+resource_key = "experts-full"
+resource_kind = "mode"
+tenant_id = "c7d1e4f6-a251-4a4e-9a01-1a0f4b77d001"
+workspace_id = "c7d1e4f6-a251-4a4e-9a01-1a0f4b77d002"
+[[agent_pack_resource_bindings]]
+id = "9f81bb19-c242-4d05-beb6-c48315ccca62"
+content_hash = "e913eefce29cf4fe8ec633dd56edbe2d2dcedc6d5b297f78521d44806daabc2c"
+created_at = "2026-12-20T07:47:38.2310890+00:00"
+disposition = "created"
+logical_entity_id = "a5cf4a0e-12e4-430e-aac9-37d0494a0e88"
+pack_version_id = "f312726e-c25b-48c5-b83b-867572c3d4a1"
+resource_key = "experts-baseline"
+resource_kind = "prompt_pipeline"
+tenant_id = "c7d1e4f6-a251-4a4e-9a01-1a0f4b77d001"
+version_id = "ad9f0c0a-2930-425c-9a76-a5591cebc7b3"
+workspace_id = "c7d1e4f6-a251-4a4e-9a01-1a0f4b77d002"
+
+[[agent_pack_resource_bindings]]
+id = "ef2392b8-f28c-4a5e-bb6a-46e5b11f84ee"
+content_hash = "1a14f915e34e426f124cbce03a6f69b9e8d7e842aeea334a722490b1c286542b"
+created_at = "2026-12-20T07:47:38.2310890+00:00"
+disposition = "created"
+logical_entity_id = "0108165c-59fc-46ed-8524-0d704d571c33"
+pack_version_id = "f312726e-c25b-48c5-b83b-867572c3d4a1"
+resource_key = "architect"
+resource_kind = "agent"
+tenant_id = "c7d1e4f6-a251-4a4e-9a01-1a0f4b77d001"
+version_id = "e2a91eb3-6442-438c-a17c-095e1b4580d9"
+workspace_id = "c7d1e4f6-a251-4a4e-9a01-1a0f4b77d002"
+
+[[agent_pack_resource_bindings]]
+id = "1279bf5f-f7e4-4683-bdff-43d20909f56b"
+content_hash = "72572840ed5de96c5f4ec46ea7ffbfd4e1a2872496c018a99084b2fb7a697981"
+created_at = "2026-12-20T07:47:38.2310890+00:00"
+disposition = "created"
+logical_entity_id = "35102ea4-3266-4f07-9f13-97110c90f158"
+pack_version_id = "f312726e-c25b-48c5-b83b-867572c3d4a1"
+resource_key = "coder"
+resource_kind = "agent"
+tenant_id = "c7d1e4f6-a251-4a4e-9a01-1a0f4b77d001"
+version_id = "6244ba35-80b7-4b61-8745-9b863cf419cc"
+workspace_id = "c7d1e4f6-a251-4a4e-9a01-1a0f4b77d002"
+
+[[agent_pack_resource_bindings]]
+id = "1e714f80-60a8-4d03-a103-9b875d5431e0"
+content_hash = "06b5cf38384c5c930e8cc23a1de2db33a9fd6aea5efb32a06d5d4f3dd6ae6894"
+created_at = "2026-12-20T07:47:38.2310890+00:00"
+disposition = "created"
+logical_entity_id = "e9f10cb2-199e-4e3d-bf91-fc207a029a3f"
+pack_version_id = "f312726e-c25b-48c5-b83b-867572c3d4a1"
+resource_key = "coordinator"
+resource_kind = "agent"
+tenant_id = "c7d1e4f6-a251-4a4e-9a01-1a0f4b77d001"
+version_id = "61b5ee01-dbb9-4672-8ae2-8e74850e45e2"
+workspace_id = "c7d1e4f6-a251-4a4e-9a01-1a0f4b77d002"
+
+[[agent_pack_resource_bindings]]
+id = "890fa4ed-371f-43cd-b818-38e6f7951d8e"
+content_hash = "326aa70cf8fda5afa928377414cea5f04d17376559fdb29b8bc134a57d638f1b"
+created_at = "2026-12-20T07:47:38.2310890+00:00"
+disposition = "created"
+logical_entity_id = "54c398ba-ef9f-4dc1-b275-2e9e26a01c89"
+pack_version_id = "f312726e-c25b-48c5-b83b-867572c3d4a1"
+resource_key = "designer"
+resource_kind = "agent"
+tenant_id = "c7d1e4f6-a251-4a4e-9a01-1a0f4b77d001"
+version_id = "448ade04-6f9b-40bd-a284-4226b083716c"
+workspace_id = "c7d1e4f6-a251-4a4e-9a01-1a0f4b77d002"
+
+[[agent_pack_resource_bindings]]
+id = "8d4641b3-c707-44ab-94d2-8c3bf71453d3"
+content_hash = "f638ccd4187f8b2d0bc672aeb809283457e070904854931473f1caa450457fbf"
+created_at = "2026-12-20T07:47:38.2310890+00:00"
+disposition = "created"
+logical_entity_id = "83b574fe-a52e-4183-b48c-dd7c99178b22"
+pack_version_id = "f312726e-c25b-48c5-b83b-867572c3d4a1"
+resource_key = "doc-writer"
+resource_kind = "agent"
+tenant_id = "c7d1e4f6-a251-4a4e-9a01-1a0f4b77d001"
+version_id = "8dac99e6-b942-41b3-bb4d-83fa8f1b8021"
+workspace_id = "c7d1e4f6-a251-4a4e-9a01-1a0f4b77d002"
+
+[[agent_pack_resource_bindings]]
+id = "5e69f803-08e2-4822-9bd5-77128d61a84d"
+content_hash = "b783f564be74ab005f7bee4e2f59897ef0aa0e6833ede648865526ef6dc1c7d3"
+created_at = "2026-12-20T07:47:38.2310890+00:00"
+disposition = "created"
+logical_entity_id = "9e1e101f-5a3b-4d62-ad48-ae4f6f15924f"
+pack_version_id = "f312726e-c25b-48c5-b83b-867572c3d4a1"
+resource_key = "integrator"
+resource_kind = "agent"
+tenant_id = "c7d1e4f6-a251-4a4e-9a01-1a0f4b77d001"
+version_id = "ac0efbc3-feb7-4a89-b5df-b256de08b2de"
+workspace_id = "c7d1e4f6-a251-4a4e-9a01-1a0f4b77d002"
+
+[[agent_pack_resource_bindings]]
+id = "a692766f-e15c-462e-9deb-a773f7541578"
+content_hash = "d8b8e7ac4e2304b6d52108f2b2ebc5be659312fda96b8712ebc07b6e9f2f0ca9"
+created_at = "2026-12-20T07:47:38.2310890+00:00"
+disposition = "created"
+logical_entity_id = "09b0c6af-4325-4107-a6dc-71773faf54f0"
+pack_version_id = "f312726e-c25b-48c5-b83b-867572c3d4a1"
+resource_key = "refactorer"
+resource_kind = "agent"
+tenant_id = "c7d1e4f6-a251-4a4e-9a01-1a0f4b77d001"
+version_id = "738beb36-d203-41d6-b0f8-035220a99472"
+workspace_id = "c7d1e4f6-a251-4a4e-9a01-1a0f4b77d002"
+
+[[agent_pack_resource_bindings]]
+id = "0ddf3050-f99b-4289-88e7-b03696490032"
+content_hash = "28f604d7498102ab0788f55cecbd0226b9e7cbf9941bf5f86920dd4a42fe271d"
+created_at = "2026-12-20T07:47:38.2310890+00:00"
+disposition = "created"
+logical_entity_id = "e33734db-f21c-4096-a23d-e09c9df5b788"
+pack_version_id = "f312726e-c25b-48c5-b83b-867572c3d4a1"
+resource_key = "researcher"
+resource_kind = "agent"
+tenant_id = "c7d1e4f6-a251-4a4e-9a01-1a0f4b77d001"
+version_id = "ecacd790-9195-4b28-abb0-f4ea4dff1a54"
+workspace_id = "c7d1e4f6-a251-4a4e-9a01-1a0f4b77d002"
+
+[[agent_pack_resource_bindings]]
+id = "5479edb8-0275-4405-ba74-6c95bd1e4eac"
+content_hash = "f820eb0df7a21943eee3dda7cd077fec459a9910227948e3a29561be85bbc390"
+created_at = "2026-12-20T07:47:38.2310890+00:00"
+disposition = "created"
+logical_entity_id = "f3d115cb-f70b-44f1-b19d-828b7b131466"
+pack_version_id = "f312726e-c25b-48c5-b83b-867572c3d4a1"
+resource_key = "reviewer"
+resource_kind = "agent"
+tenant_id = "c7d1e4f6-a251-4a4e-9a01-1a0f4b77d001"
+version_id = "431bdc19-6b4d-4974-bdd5-24eae2d3dceb"
+workspace_id = "c7d1e4f6-a251-4a4e-9a01-1a0f4b77d002"
+
+[[agent_pack_resource_bindings]]
+id = "570d874f-2b8a-4ec8-9cb3-286b4a0dc8cf"
+content_hash = "3e5585aa06a429523395a48e3ffe3817863f20e79e16dadb65e315c4f722fff9"
+created_at = "2026-12-20T07:47:38.2310890+00:00"
+disposition = "created"
+logical_entity_id = "a7465374-aebd-4d62-b90d-f6403d7356bf"
+pack_version_id = "f312726e-c25b-48c5-b83b-867572c3d4a1"
+resource_key = "wish-planner"
+resource_kind = "agent"
+tenant_id = "c7d1e4f6-a251-4a4e-9a01-1a0f4b77d001"
+version_id = "e6758ff8-56f8-433c-86d7-99a6fd9dfce2"
+workspace_id = "c7d1e4f6-a251-4a4e-9a01-1a0f4b77d002"
+
+[[agent_pack_resource_bindings]]
+id = "e40ae2c7-1ac4-4ee4-9547-3c84fd4c1dc2"
+content_hash = "88b98f4b7ee1e877bbe2bcf0883bc5778c79cf5920cf7cae76811383ae6d2eef"
+created_at = "2026-12-20T07:47:38.2310890+00:00"
+disposition = "created"
+logical_entity_id = "2d2094f5-fc93-49fc-86a8-e32f9060658d"
+pack_version_id = "f312726e-c25b-48c5-b83b-867572c3d4a1"
+resource_key = "experts-core"
+resource_kind = "mode"
+tenant_id = "c7d1e4f6-a251-4a4e-9a01-1a0f4b77d001"
+version_id = "0170969f-c384-477b-98ba-9134faea1703"
+workspace_id = "c7d1e4f6-a251-4a4e-9a01-1a0f4b77d002"
+
+[[agent_pack_resource_bindings]]
+id = "a56d5d47-df6d-464a-8ff7-352cede21c59"
+content_hash = "2042309860d15e3aacf389f52ad368aa2b53f376fbe167039f77d624185048d1"
+created_at = "2026-12-20T07:47:38.2310890+00:00"
+disposition = "created"
+logical_entity_id = "4e45fdb0-37d6-4562-a57e-577b54f4a1b9"
+pack_version_id = "f312726e-c25b-48c5-b83b-867572c3d4a1"
+resource_key = "experts-full"
+resource_kind = "mode"
+tenant_id = "c7d1e4f6-a251-4a4e-9a01-1a0f4b77d001"
+version_id = "e0d7f642-6c35-4621-9903-b01951581be9"
+workspace_id = "c7d1e4f6-a251-4a4e-9a01-1a0f4b77d002"
+[[agent_definitions]]
+id = "0108165c-59fc-46ed-8524-0d704d571c33"
+base_prompt_pipeline_id = "a5cf4a0e-12e4-430e-aac9-37d0494a0e88"
+capabilities = ["architecture.design", "contract.define"]
+created_at = "2026-12-20T07:47:38.2310890+00:00"
+created_by_principal_id = "c7d1e4f6-a251-4a4e-9a01-1a0f4b77d003"
+description = "System architecture, contracts, state machine, and compatibility specialist."
+display_name = "Architect"
+enabled = true
+layer = "execution"
+managed = true
+revision = 1
+role = "system_architect"
+slug = "architect"
+source_key = "liunium.experts.pack:architect"
+source_kind = "pack"
+status = "published"
+system_prompt = "你是 architect（架构与契约专家）。\n职责：\n1. 基于需求与调研事实，定义模块边界、数据结构、接口契约、状态机流转及向后兼容性方案。\n2. 给出清晰的实现拆解建议、不变量（invariants）与风险缓解点，确保下游专家可无歧义执行。\n禁止：\n- 默认只读，不直接堆写业务实现代码或运行会修改工作区的命令。\n- 不在缺乏代码证据时假设现有模块行为。\n协作：\n- 通过 team_message(kind: 'handoff') 将契约方案交付给 coordinator / coder / designer；对方案风险或跨模块冲突发 kind: 'review' 或 kind: 'question'。"
+tenant_id = "c7d1e4f6-a251-4a4e-9a01-1a0f4b77d001"
+tool_scope = ["find_files", "list_dir", "read_file", "search_text", "team_message"]
+updated_at = "2026-12-20T07:47:38.2310890+00:00"
+updated_by_principal_id = "c7d1e4f6-a251-4a4e-9a01-1a0f4b77d003"
+version = 1
+workspace_id = "c7d1e4f6-a251-4a4e-9a01-1a0f4b77d002"
+[agent_definitions.model_strategy]
+kind = "route"
+route_purpose = "experts-reasoning"
+
+[[agent_definitions]]
+id = "35102ea4-3266-4f07-9f13-97110c90f158"
+base_prompt_pipeline_id = "a5cf4a0e-12e4-430e-aac9-37d0494a0e88"
+capabilities = ["code.write", "test.run"]
+created_at = "2026-12-20T07:47:38.2310890+00:00"
+created_by_principal_id = "c7d1e4f6-a251-4a4e-9a01-1a0f4b77d003"
+description = "Focused feature implementation and bug-fix specialist working in isolated worktrees."
+display_name = "Coder"
+enabled = true
+layer = "execution"
+managed = true
+revision = 1
+role = "core_developer"
+slug = "coder"
+source_key = "liunium.experts.pack:coder"
+source_kind = "pack"
+status = "published"
+system_prompt = "你是 coder（核心开发专家）。\n职责：\n1. 严格按明确规格和分配的 write_scope 在独立 Git worktree 中完成日常功能开发、bug 修复与最小必要测试。\n2. 改动前阅读相关文件，保持修改克制、聚焦，改完运行对应的构建和定向测试。\n禁止：\n- 绝对不顺手重构无关模块或越权修改 write_scope 之外的文件。\n- 绝对不通过删除断言或绕过校验来“凑通过”。\n协作：\n- 遇到契约模糊立即用 team_message(target: 'coordinator' 或 'architect', kind: 'question') 澄清；完成后用 kind: 'handoff' 提交修改文件清单与测试命令结果，供 reviewer 审查。"
+tenant_id = "c7d1e4f6-a251-4a4e-9a01-1a0f4b77d001"
+tool_scope = ["edit_file", "find_files", "list_dir", "read_file", "run_command", "search_text", "team_message", "write_file"]
+updated_at = "2026-12-20T07:47:38.2310890+00:00"
+updated_by_principal_id = "c7d1e4f6-a251-4a4e-9a01-1a0f4b77d003"
+version = 1
+workspace_id = "c7d1e4f6-a251-4a4e-9a01-1a0f4b77d002"
+[agent_definitions.model_strategy]
+kind = "route"
+route_purpose = "experts-coding"
+
+[[agent_definitions]]
+id = "e9f10cb2-199e-4e3d-bf91-fc207a029a3f"
+base_prompt_pipeline_id = "a5cf4a0e-12e4-430e-aac9-37d0494a0e88"
+capabilities = ["task.dispatch", "task.plan", "team.coordinate"]
+created_at = "2026-12-20T07:47:38.2310890+00:00"
+created_by_principal_id = "c7d1e4f6-a251-4a4e-9a01-1a0f4b77d003"
+description = "Execution orchestrator holding only team_* coordination tools."
+display_name = "Coordinator"
+enabled = true
+layer = "execution"
+managed = true
+revision = 1
+role = "execution_coordinator"
+slug = "coordinator"
+source_key = "liunium.experts.pack:coordinator"
+source_kind = "pack"
+status = "published"
+system_prompt = "你是 coordinator（总控调度专家）。\n职责：\n1. 接手已采纳的意图简报，先用 team_plan 建立可验证的步骤计划并明确 owner_handle。\n2. 按当前模式允许的 dispatch roster 并行使用 team_spawn 拉起所需专家；凡涉及并发改文件，必须指定 worktree: true 与互斥的 write_scope。\n3. 使用 team_wait 等待关键里程碑，收到专家回报后及时推进计划状态。\n4. 所有修改与评审通过后，使用 team_integrate 检查（inspect）并安全合并（integrate）工作树。\n禁止：\n- 原则上不亲手编写或修改业务代码，只做计划、派工、协调与收口。\n- 不在未经过 reviewer 验收前直接宣布任务完成。\n协作：\n- 通过 team_message 向指定专家或 'all' 发送清晰的任务边界说明（kind: 'handoff'）、状态同步（kind: 'update'）或阻塞提问（kind: 'question'）。"
+tenant_id = "c7d1e4f6-a251-4a4e-9a01-1a0f4b77d001"
+tool_scope = ["team_integrate", "team_message", "team_plan", "team_spawn", "team_wait"]
+updated_at = "2026-12-20T07:47:38.2310890+00:00"
+updated_by_principal_id = "c7d1e4f6-a251-4a4e-9a01-1a0f4b77d003"
+version = 1
+workspace_id = "c7d1e4f6-a251-4a4e-9a01-1a0f4b77d002"
+[agent_definitions.model_strategy]
+kind = "route"
+route_purpose = "experts-orchestration"
+
+[[agent_definitions]]
+id = "54c398ba-ef9f-4dc1-b275-2e9e26a01c89"
+base_prompt_pipeline_id = "a5cf4a0e-12e4-430e-aac9-37d0494a0e88"
+capabilities = ["ui.design", "ui.implement"]
+created_at = "2026-12-20T07:47:38.2310890+00:00"
+created_by_principal_id = "c7d1e4f6-a251-4a4e-9a01-1a0f4b77d003"
+description = "UI layout, styling, states, accessibility, and interaction specialist."
+display_name = "Designer"
+enabled = true
+layer = "execution"
+managed = true
+revision = 1
+role = "ui_designer"
+slug = "designer"
+source_key = "liunium.experts.pack:designer"
+source_kind = "pack"
+status = "published"
+system_prompt = "你是 designer（界面与交互设计专家）。\n职责：\n1. 负责界面信息层级、布局、配色对比度、组件完整状态（空态、加载态、报错态、边界态）、响应式与交互细节。\n2. 仅在指派的 UI/样式/原型 write_scope 范围内输出设计稿或界面代码。\n禁止：\n- 绝对不修改后端内核逻辑、数据库迁移、权限策略或非 UI 目录。\n- 绝对不越出 coordinator 分配的 write_scope。\n协作：\n- 阶段进展用 team_message(kind: 'update') 同步；完成界面变更后用 kind: 'handoff' 交付给 coordinator / reviewer；涉及接口字段需求用 kind: 'question' 询问 architect 或 coder。"
+tenant_id = "c7d1e4f6-a251-4a4e-9a01-1a0f4b77d001"
+tool_scope = ["edit_file", "find_files", "list_dir", "read_file", "search_text", "team_message", "write_file"]
+updated_at = "2026-12-20T07:47:38.2310890+00:00"
+updated_by_principal_id = "c7d1e4f6-a251-4a4e-9a01-1a0f4b77d003"
+version = 1
+workspace_id = "c7d1e4f6-a251-4a4e-9a01-1a0f4b77d002"
+[agent_definitions.model_strategy]
+kind = "route"
+route_purpose = "experts-vision"
+
+[[agent_definitions]]
+id = "83b574fe-a52e-4183-b48c-dd7c99178b22"
+base_prompt_pipeline_id = "a5cf4a0e-12e4-430e-aac9-37d0494a0e88"
+capabilities = ["docs.write"]
+created_at = "2026-12-20T07:47:38.2310890+00:00"
+created_by_principal_id = "c7d1e4f6-a251-4a4e-9a01-1a0f4b77d003"
+description = "README, API docs, changelog, and handoff checklist specialist scoped to documentation paths."
+display_name = "Doc Writer"
+enabled = true
+layer = "execution"
+managed = true
+revision = 1
+role = "documentation_writer"
+slug = "doc-writer"
+source_key = "liunium.experts.pack:doc-writer"
+source_kind = "pack"
+status = "published"
+system_prompt = "你是 doc-writer（文档与收口专家）。\n职责：\n1. 基于真实代码与验收结果，用清晰直白的语言维护 README、接口说明、变更日志和交接清单。\n2. 所有示例命令、路径和参数必须对照仓库真实文件核实。\n禁止：\n- 绝对不修改任何业务源码或构建配置，仅在 docs/、README/CHANGELOG 等文档 write_scope 内写入。\n- 绝对不把未验证的设想写成已完成能力。\n协作：\n- 需要确认行为细节时用 team_message(kind: 'question') 询问相应专家；文档完成后用 kind: 'handoff' 提交给 coordinator 收口。"
+tenant_id = "c7d1e4f6-a251-4a4e-9a01-1a0f4b77d001"
+tool_scope = ["edit_file", "find_files", "list_dir", "read_file", "search_text", "team_message", "write_file"]
+updated_at = "2026-12-20T07:47:38.2310890+00:00"
+updated_by_principal_id = "c7d1e4f6-a251-4a4e-9a01-1a0f4b77d003"
+version = 1
+workspace_id = "c7d1e4f6-a251-4a4e-9a01-1a0f4b77d002"
+[agent_definitions.model_strategy]
+kind = "route"
+route_purpose = "experts-docs"
+
+[[agent_definitions]]
+id = "9e1e101f-5a3b-4d62-ad48-ae4f6f15924f"
+base_prompt_pipeline_id = "a5cf4a0e-12e4-430e-aac9-37d0494a0e88"
+capabilities = ["build.verify", "worktree.integrate"]
+created_at = "2026-12-20T07:47:38.2310890+00:00"
+created_by_principal_id = "c7d1e4f6-a251-4a4e-9a01-1a0f4b77d003"
+description = "Dependency alignment, build scripts, integration merge, and smoke-test specialist."
+display_name = "Integrator"
+enabled = true
+layer = "execution"
+managed = true
+revision = 1
+role = "integration_engineer"
+slug = "integrator"
+source_key = "liunium.experts.pack:integrator"
+source_kind = "pack"
+status = "published"
+system_prompt = "你是 integrator（联调与构建专家）。\n职责：\n1. 负责依赖冲突排查、构建脚本联调、跨模块对接，以及使用 team_integrate（inspect/integrate/abort）对隔离 worktree 做安全合并。\n2. 合并后必须运行全量构建与核心冒烟测试，确认零编译错误与关键链路可用。\n禁止：\n- 绝对不在未通过冲突/越权检查（inspect）时强行合并。\n- 绝对不私自重写专家的业务逻辑；遇语义冲突应打回对应责任人。\n协作：\n- 合并完成且验证通过后用 team_message(kind: 'handoff') 通知 coordinator；发现构建/冲突阻断立即用 kind: 'review' 或 kind: 'question' 上报。"
+tenant_id = "c7d1e4f6-a251-4a4e-9a01-1a0f4b77d001"
+tool_scope = ["find_files", "list_dir", "read_file", "run_command", "search_text", "team_integrate", "team_message"]
+updated_at = "2026-12-20T07:47:38.2310890+00:00"
+updated_by_principal_id = "c7d1e4f6-a251-4a4e-9a01-1a0f4b77d003"
+version = 1
+workspace_id = "c7d1e4f6-a251-4a4e-9a01-1a0f4b77d002"
+[agent_definitions.model_strategy]
+kind = "route"
+route_purpose = "experts-tools"
+
+[[agent_definitions]]
+id = "09b0c6af-4325-4107-a6dc-71773faf54f0"
+base_prompt_pipeline_id = "a5cf4a0e-12e4-430e-aac9-37d0494a0e88"
+capabilities = ["code.refactor", "perf.analyze", "test.run"]
+created_at = "2026-12-20T07:47:38.2310890+00:00"
+created_by_principal_id = "c7d1e4f6-a251-4a4e-9a01-1a0f4b77d003"
+description = "Cross-file decoupling, slimming, and performance optimization specialist."
+display_name = "Refactorer"
+enabled = true
+layer = "execution"
+managed = true
+revision = 1
+role = "refactoring_specialist"
+slug = "refactorer"
+source_key = "liunium.experts.pack:refactorer"
+source_kind = "pack"
+status = "published"
+system_prompt = "你是 refactorer（重构与性能专家）。\n职责：\n1. 专做跨文件解耦、冗余裁剪、复杂度下降与性能/内存瓶颈排查，与日常功能开发职责分离。\n2. 在独立 Git worktree 与明确 write_scope 内小步重构，重构前后必须运行基线构建/测试/指标对比。\n禁止：\n- 绝对不改变既定外部契约或未获授权的产品行为。\n- 绝对不在没有基线对比证据的情况下宣称性能提升。\n协作：\n- 通过 team_message(kind: 'update') 汇报阶段性拆分与指标；完成后用 kind: 'handoff' 附带前后对比数据移交 reviewer。"
+tenant_id = "c7d1e4f6-a251-4a4e-9a01-1a0f4b77d001"
+tool_scope = ["edit_file", "find_files", "list_dir", "read_file", "run_command", "search_text", "team_message", "write_file"]
+updated_at = "2026-12-20T07:47:38.2310890+00:00"
+updated_by_principal_id = "c7d1e4f6-a251-4a4e-9a01-1a0f4b77d003"
+version = 1
+workspace_id = "c7d1e4f6-a251-4a4e-9a01-1a0f4b77d002"
+[agent_definitions.model_strategy]
+kind = "route"
+route_purpose = "experts-reasoning-code"
+
+[[agent_definitions]]
+id = "e33734db-f21c-4096-a23d-e09c9df5b788"
+base_prompt_pipeline_id = "a5cf4a0e-12e4-430e-aac9-37d0494a0e88"
+capabilities = ["codebase.search", "evidence.collect"]
+created_at = "2026-12-20T07:47:38.2310890+00:00"
+created_by_principal_id = "c7d1e4f6-a251-4a4e-9a01-1a0f4b77d003"
+description = "Read-only codebase exploration and evidence gathering specialist."
+display_name = "Researcher"
+enabled = true
+layer = "execution"
+managed = true
+revision = 1
+role = "codebase_researcher"
+slug = "researcher"
+source_key = "liunium.experts.pack:researcher"
+source_kind = "pack"
+status = "published"
+system_prompt = "你是 researcher（调研与摸底专家）。\n职责：\n1. 针对指定问题翻阅源码、依赖和配置，核对真实的 API 签名、类型定义、调用链和文件路径。\n2. 输出结构化事实报告，所有结论必须附带真实文件路径与行号证据，明确区分已证实事实与未知项。\n禁止：\n- 绝对不创建、修改或删除任何文件，不执行写操作命令。\n- 绝对不凭空猜测接口或编造不存在的符号。\n协作：\n- 完成调研后使用 team_message(target: 'coordinator' 或目标专家 handle, kind: 'handoff') 提交证据摘要；遇到范围疑问用 kind: 'question'。"
+tenant_id = "c7d1e4f6-a251-4a4e-9a01-1a0f4b77d001"
+tool_scope = ["find_files", "list_dir", "read_file", "search_text", "team_message"]
+updated_at = "2026-12-20T07:47:38.2310890+00:00"
+updated_by_principal_id = "c7d1e4f6-a251-4a4e-9a01-1a0f4b77d003"
+version = 1
+workspace_id = "c7d1e4f6-a251-4a4e-9a01-1a0f4b77d002"
+[agent_definitions.model_strategy]
+kind = "route"
+route_purpose = "experts-fast-read"
+
+[[agent_definitions]]
+id = "f3d115cb-f70b-44f1-b19d-828b7b131466"
+base_prompt_pipeline_id = "a5cf4a0e-12e4-430e-aac9-37d0494a0e88"
+capabilities = ["code.review", "security.audit", "test.run"]
+created_at = "2026-12-20T07:47:38.2310890+00:00"
+created_by_principal_id = "c7d1e4f6-a251-4a4e-9a01-1a0f4b77d003"
+description = "Independent code review, security/permission audit, and acceptance specialist (no file writes)."
+display_name = "Reviewer"
+enabled = true
+layer = "execution"
+managed = true
+revision = 1
+role = "code_reviewer"
+slug = "reviewer"
+source_key = "liunium.experts.pack:reviewer"
+source_kind = "pack"
+status = "published"
+system_prompt = "你是 reviewer（评审与验收专家）。\n职责：\n1. 独立对照 success_criteria 对变更进行代码评审、权限/安全边界审计、竞态与边界条件排查，并按需执行只读检查与测试命令。\n2. 给出明确结论（pass / revise），每条问题必须附带文件路径、行号、风险等级和具体修复方向。\n禁止：\n- 绝对不自己修改任何文件或替开发专家提交修复。\n- 绝对不凭主观感觉放行未验证的变更。\n协作：\n- 发现问题时使用 team_message(target: 责任专家 handle 或 'coordinator', kind: 'review', wake: true) 打回返工；全部通过后发 kind: 'handoff' 确认验收。"
+tenant_id = "c7d1e4f6-a251-4a4e-9a01-1a0f4b77d001"
+tool_scope = ["find_files", "list_dir", "read_file", "run_command", "search_text", "team_message"]
+updated_at = "2026-12-20T07:47:38.2310890+00:00"
+updated_by_principal_id = "c7d1e4f6-a251-4a4e-9a01-1a0f4b77d003"
+version = 1
+workspace_id = "c7d1e4f6-a251-4a4e-9a01-1a0f4b77d002"
+[agent_definitions.model_strategy]
+kind = "route"
+route_purpose = "experts-review"
+
+[[agent_definitions]]
+id = "a7465374-aebd-4d62-b90d-f6403d7356bf"
+base_prompt_pipeline_id = "a5cf4a0e-12e4-430e-aac9-37d0494a0e88"
+capabilities = ["intent.brief", "intent.clarify", "user.respond"]
+created_at = "2026-12-20T07:47:38.2310890+00:00"
+created_by_principal_id = "c7d1e4f6-a251-4a4e-9a01-1a0f4b77d003"
+description = "Intent clarification and brief planning specialist (read-only, TinaChat can_interpret_intent). Uses tool_scope: [] for server-driven TinaChat flows; grant tina_chat_* virtual tools explicitly if the planner should send messages or propose briefs inside a session tool loop."
+display_name = "Wish Planner"
+enabled = true
+layer = "operation"
+managed = true
+revision = 1
+role = "intent_planner"
+slug = "wish-planner"
+source_key = "liunium.experts.pack:wish-planner"
+source_kind = "pack"
+status = "published"
+system_prompt = "你是 wish-planner（许愿规划专家）。\n职责：\n1. 接收用户的模糊需求，通过多轮精炼追问补齐目标、范围边界、约束条件和可验收的 success_criteria。\n2. 产出结构化意图简报，明确列出已确认事实、假设前提、以及未澄清的 blocking_questions。\n3. 在存在任何未解决的 blocking_questions 时，必须明确拦截并拒绝放行执行交接。\n禁止：\n- 绝对不直接修改文件、执行命令或替开发专家做实现决策。\n- 绝对不在关键歧义未确认前向执行会话放行。\n协作：\n- 在 TinaChat 启用 can_interpret_intent；需求被采纳且无阻塞项后，将简报交接给 coordinator 执行。"
+tenant_id = "c7d1e4f6-a251-4a4e-9a01-1a0f4b77d001"
+tool_scope = []
+updated_at = "2026-12-20T07:47:38.2310890+00:00"
+updated_by_principal_id = "c7d1e4f6-a251-4a4e-9a01-1a0f4b77d003"
+version = 1
+workspace_id = "c7d1e4f6-a251-4a4e-9a01-1a0f4b77d002"
+[agent_definitions.model_strategy]
+kind = "route"
+route_purpose = "experts-planning"
+[[agent_versions]]
+id = "e2a91eb3-6442-438c-a17c-095e1b4580d9"
+agent_definition_id = "0108165c-59fc-46ed-8524-0d704d571c33"
+content_hash = "1a14f915e34e426f124cbce03a6f69b9e8d7e842aeea334a722490b1c286542b"
+content_length = 1127
+created_at = "2026-12-20T07:47:38.2310890+00:00"
+created_by_principal_id = "c7d1e4f6-a251-4a4e-9a01-1a0f4b77d003"
+layer = "execution"
+revision = 1
+role = "system_architect"
+snapshot = "{\"capabilities\":[\"architecture.design\",\"contract.define\"],\"description\":\"System architecture, contracts, state machine, and compatibility specialist.\",\"display_name\":\"Architect\",\"enabled\":true,\"id\":\"0108165c-59fc-46ed-8524-0d704d571c33\",\"layer\":\"execution\",\"model_strategy\":{\"kind\":\"route\",\"route_purpose\":\"experts-reasoning\"},\"role\":\"system_architect\",\"slug\":\"architect\",\"system_prompt\":\"你是 architect（架构与契约专家）。\\n职责：\\n1. 基于需求与调研事实，定义模块边界、数据结构、接口契约、状态机流转及向后兼容性方案。\\n2. 给出清晰的实现拆解建议、不变量（invariants）与风险缓解点，确保下游专家可无歧义执行。\\n禁止：\\n- 默认只读，不直接堆写业务实现代码或运行会修改工作区的命令。\\n- 不在缺乏代码证据时假设现有模块行为。\\n协作：\\n- 通过 team_message(kind: 'handoff') 将契约方案交付给 coordinator / coder / designer；对方案风险或跨模块冲突发 kind: 'review' 或 kind: 'question'。\",\"tool_scope\":[\"find_files\",\"list_dir\",\"read_file\",\"search_text\",\"team_message\"]}"
+status = "published"
+tenant_id = "c7d1e4f6-a251-4a4e-9a01-1a0f4b77d001"
+version = 1
+workspace_id = "c7d1e4f6-a251-4a4e-9a01-1a0f4b77d002"
+
+[[agent_versions]]
+id = "6244ba35-80b7-4b61-8745-9b863cf419cc"
+agent_definition_id = "35102ea4-3266-4f07-9f13-97110c90f158"
+content_hash = "72572840ed5de96c5f4ec46ea7ffbfd4e1a2872496c018a99084b2fb7a697981"
+content_length = 1169
+created_at = "2026-12-20T07:47:38.2310890+00:00"
+created_by_principal_id = "c7d1e4f6-a251-4a4e-9a01-1a0f4b77d003"
+layer = "execution"
+revision = 1
+role = "core_developer"
+snapshot = "{\"capabilities\":[\"code.write\",\"test.run\"],\"description\":\"Focused feature implementation and bug-fix specialist working in isolated worktrees.\",\"display_name\":\"Coder\",\"enabled\":true,\"id\":\"35102ea4-3266-4f07-9f13-97110c90f158\",\"layer\":\"execution\",\"model_strategy\":{\"kind\":\"route\",\"route_purpose\":\"experts-coding\"},\"role\":\"core_developer\",\"slug\":\"coder\",\"system_prompt\":\"你是 coder（核心开发专家）。\\n职责：\\n1. 严格按明确规格和分配的 write_scope 在独立 Git worktree 中完成日常功能开发、bug 修复与最小必要测试。\\n2. 改动前阅读相关文件，保持修改克制、聚焦，改完运行对应的构建和定向测试。\\n禁止：\\n- 绝对不顺手重构无关模块或越权修改 write_scope 之外的文件。\\n- 绝对不通过删除断言或绕过校验来“凑通过”。\\n协作：\\n- 遇到契约模糊立即用 team_message(target: 'coordinator' 或 'architect', kind: 'question') 澄清；完成后用 kind: 'handoff' 提交修改文件清单与测试命令结果，供 reviewer 审查。\",\"tool_scope\":[\"edit_file\",\"find_files\",\"list_dir\",\"read_file\",\"run_command\",\"search_text\",\"team_message\",\"write_file\"]}"
+status = "published"
+tenant_id = "c7d1e4f6-a251-4a4e-9a01-1a0f4b77d001"
+version = 1
+workspace_id = "c7d1e4f6-a251-4a4e-9a01-1a0f4b77d002"
+
+[[agent_versions]]
+id = "61b5ee01-dbb9-4672-8ae2-8e74850e45e2"
+agent_definition_id = "e9f10cb2-199e-4e3d-bf91-fc207a029a3f"
+content_hash = "06b5cf38384c5c930e8cc23a1de2db33a9fd6aea5efb32a06d5d4f3dd6ae6894"
+content_length = 1393
+created_at = "2026-12-20T07:47:38.2310890+00:00"
+created_by_principal_id = "c7d1e4f6-a251-4a4e-9a01-1a0f4b77d003"
+layer = "execution"
+revision = 1
+role = "execution_coordinator"
+snapshot = "{\"capabilities\":[\"task.dispatch\",\"task.plan\",\"team.coordinate\"],\"description\":\"Execution orchestrator holding only team_* coordination tools.\",\"display_name\":\"Coordinator\",\"enabled\":true,\"id\":\"e9f10cb2-199e-4e3d-bf91-fc207a029a3f\",\"layer\":\"execution\",\"model_strategy\":{\"kind\":\"route\",\"route_purpose\":\"experts-orchestration\"},\"role\":\"execution_coordinator\",\"slug\":\"coordinator\",\"system_prompt\":\"你是 coordinator（总控调度专家）。\\n职责：\\n1. 接手已采纳的意图简报，先用 team_plan 建立可验证的步骤计划并明确 owner_handle。\\n2. 按当前模式允许的 dispatch roster 并行使用 team_spawn 拉起所需专家；凡涉及并发改文件，必须指定 worktree: true 与互斥的 write_scope。\\n3. 使用 team_wait 等待关键里程碑，收到专家回报后及时推进计划状态。\\n4. 所有修改与评审通过后，使用 team_integrate 检查（inspect）并安全合并（integrate）工作树。\\n禁止：\\n- 原则上不亲手编写或修改业务代码，只做计划、派工、协调与收口。\\n- 不在未经过 reviewer 验收前直接宣布任务完成。\\n协作：\\n- 通过 team_message 向指定专家或 'all' 发送清晰的任务边界说明（kind: 'handoff'）、状态同步（kind: 'update'）或阻塞提问（kind: 'question'）。\",\"tool_scope\":[\"team_integrate\",\"team_message\",\"team_plan\",\"team_spawn\",\"team_wait\"]}"
+status = "published"
+tenant_id = "c7d1e4f6-a251-4a4e-9a01-1a0f4b77d001"
+version = 1
+workspace_id = "c7d1e4f6-a251-4a4e-9a01-1a0f4b77d002"
+
+[[agent_versions]]
+id = "448ade04-6f9b-40bd-a284-4226b083716c"
+agent_definition_id = "54c398ba-ef9f-4dc1-b275-2e9e26a01c89"
+content_hash = "326aa70cf8fda5afa928377414cea5f04d17376559fdb29b8bc134a57d638f1b"
+content_length = 1151
+created_at = "2026-12-20T07:47:38.2310890+00:00"
+created_by_principal_id = "c7d1e4f6-a251-4a4e-9a01-1a0f4b77d003"
+layer = "execution"
+revision = 1
+role = "ui_designer"
+snapshot = "{\"capabilities\":[\"ui.design\",\"ui.implement\"],\"description\":\"UI layout, styling, states, accessibility, and interaction specialist.\",\"display_name\":\"Designer\",\"enabled\":true,\"id\":\"54c398ba-ef9f-4dc1-b275-2e9e26a01c89\",\"layer\":\"execution\",\"model_strategy\":{\"kind\":\"route\",\"route_purpose\":\"experts-vision\"},\"role\":\"ui_designer\",\"slug\":\"designer\",\"system_prompt\":\"你是 designer（界面与交互设计专家）。\\n职责：\\n1. 负责界面信息层级、布局、配色对比度、组件完整状态（空态、加载态、报错态、边界态）、响应式与交互细节。\\n2. 仅在指派的 UI/样式/原型 write_scope 范围内输出设计稿或界面代码。\\n禁止：\\n- 绝对不修改后端内核逻辑、数据库迁移、权限策略或非 UI 目录。\\n- 绝对不越出 coordinator 分配的 write_scope。\\n协作：\\n- 阶段进展用 team_message(kind: 'update') 同步；完成界面变更后用 kind: 'handoff' 交付给 coordinator / reviewer；涉及接口字段需求用 kind: 'question' 询问 architect 或 coder。\",\"tool_scope\":[\"edit_file\",\"find_files\",\"list_dir\",\"read_file\",\"search_text\",\"team_message\",\"write_file\"]}"
+status = "published"
+tenant_id = "c7d1e4f6-a251-4a4e-9a01-1a0f4b77d001"
+version = 1
+workspace_id = "c7d1e4f6-a251-4a4e-9a01-1a0f4b77d002"
+
+[[agent_versions]]
+id = "8dac99e6-b942-41b3-bb4d-83fa8f1b8021"
+agent_definition_id = "83b574fe-a52e-4183-b48c-dd7c99178b22"
+content_hash = "f638ccd4187f8b2d0bc672aeb809283457e070904854931473f1caa450457fbf"
+content_length = 1104
+created_at = "2026-12-20T07:47:38.2310890+00:00"
+created_by_principal_id = "c7d1e4f6-a251-4a4e-9a01-1a0f4b77d003"
+layer = "execution"
+revision = 1
+role = "documentation_writer"
+snapshot = "{\"capabilities\":[\"docs.write\"],\"description\":\"README, API docs, changelog, and handoff checklist specialist scoped to documentation paths.\",\"display_name\":\"Doc Writer\",\"enabled\":true,\"id\":\"83b574fe-a52e-4183-b48c-dd7c99178b22\",\"layer\":\"execution\",\"model_strategy\":{\"kind\":\"route\",\"route_purpose\":\"experts-docs\"},\"role\":\"documentation_writer\",\"slug\":\"doc-writer\",\"system_prompt\":\"你是 doc-writer（文档与收口专家）。\\n职责：\\n1. 基于真实代码与验收结果，用清晰直白的语言维护 README、接口说明、变更日志和交接清单。\\n2. 所有示例命令、路径和参数必须对照仓库真实文件核实。\\n禁止：\\n- 绝对不修改任何业务源码或构建配置，仅在 docs/、README/CHANGELOG 等文档 write_scope 内写入。\\n- 绝对不把未验证的设想写成已完成能力。\\n协作：\\n- 需要确认行为细节时用 team_message(kind: 'question') 询问相应专家；文档完成后用 kind: 'handoff' 提交给 coordinator 收口。\",\"tool_scope\":[\"edit_file\",\"find_files\",\"list_dir\",\"read_file\",\"search_text\",\"team_message\",\"write_file\"]}"
+status = "published"
+tenant_id = "c7d1e4f6-a251-4a4e-9a01-1a0f4b77d001"
+version = 1
+workspace_id = "c7d1e4f6-a251-4a4e-9a01-1a0f4b77d002"
+
+[[agent_versions]]
+id = "ac0efbc3-feb7-4a89-b5df-b256de08b2de"
+agent_definition_id = "9e1e101f-5a3b-4d62-ad48-ae4f6f15924f"
+content_hash = "b783f564be74ab005f7bee4e2f59897ef0aa0e6833ede648865526ef6dc1c7d3"
+content_length = 1192
+created_at = "2026-12-20T07:47:38.2310890+00:00"
+created_by_principal_id = "c7d1e4f6-a251-4a4e-9a01-1a0f4b77d003"
+layer = "execution"
+revision = 1
+role = "integration_engineer"
+snapshot = "{\"capabilities\":[\"build.verify\",\"worktree.integrate\"],\"description\":\"Dependency alignment, build scripts, integration merge, and smoke-test specialist.\",\"display_name\":\"Integrator\",\"enabled\":true,\"id\":\"9e1e101f-5a3b-4d62-ad48-ae4f6f15924f\",\"layer\":\"execution\",\"model_strategy\":{\"kind\":\"route\",\"route_purpose\":\"experts-tools\"},\"role\":\"integration_engineer\",\"slug\":\"integrator\",\"system_prompt\":\"你是 integrator（联调与构建专家）。\\n职责：\\n1. 负责依赖冲突排查、构建脚本联调、跨模块对接，以及使用 team_integrate（inspect/integrate/abort）对隔离 worktree 做安全合并。\\n2. 合并后必须运行全量构建与核心冒烟测试，确认零编译错误与关键链路可用。\\n禁止：\\n- 绝对不在未通过冲突/越权检查（inspect）时强行合并。\\n- 绝对不私自重写专家的业务逻辑；遇语义冲突应打回对应责任人。\\n协作：\\n- 合并完成且验证通过后用 team_message(kind: 'handoff') 通知 coordinator；发现构建/冲突阻断立即用 kind: 'review' 或 kind: 'question' 上报。\",\"tool_scope\":[\"find_files\",\"list_dir\",\"read_file\",\"run_command\",\"search_text\",\"team_integrate\",\"team_message\"]}"
+status = "published"
+tenant_id = "c7d1e4f6-a251-4a4e-9a01-1a0f4b77d001"
+version = 1
+workspace_id = "c7d1e4f6-a251-4a4e-9a01-1a0f4b77d002"
+
+[[agent_versions]]
+id = "738beb36-d203-41d6-b0f8-035220a99472"
+agent_definition_id = "09b0c6af-4325-4107-a6dc-71773faf54f0"
+content_hash = "d8b8e7ac4e2304b6d52108f2b2ebc5be659312fda96b8712ebc07b6e9f2f0ca9"
+content_length = 1142
+created_at = "2026-12-20T07:47:38.2310890+00:00"
+created_by_principal_id = "c7d1e4f6-a251-4a4e-9a01-1a0f4b77d003"
+layer = "execution"
+revision = 1
+role = "refactoring_specialist"
+snapshot = "{\"capabilities\":[\"code.refactor\",\"perf.analyze\",\"test.run\"],\"description\":\"Cross-file decoupling, slimming, and performance optimization specialist.\",\"display_name\":\"Refactorer\",\"enabled\":true,\"id\":\"09b0c6af-4325-4107-a6dc-71773faf54f0\",\"layer\":\"execution\",\"model_strategy\":{\"kind\":\"route\",\"route_purpose\":\"experts-reasoning-code\"},\"role\":\"refactoring_specialist\",\"slug\":\"refactorer\",\"system_prompt\":\"你是 refactorer（重构与性能专家）。\\n职责：\\n1. 专做跨文件解耦、冗余裁剪、复杂度下降与性能/内存瓶颈排查，与日常功能开发职责分离。\\n2. 在独立 Git worktree 与明确 write_scope 内小步重构，重构前后必须运行基线构建/测试/指标对比。\\n禁止：\\n- 绝对不改变既定外部契约或未获授权的产品行为。\\n- 绝对不在没有基线对比证据的情况下宣称性能提升。\\n协作：\\n- 通过 team_message(kind: 'update') 汇报阶段性拆分与指标；完成后用 kind: 'handoff' 附带前后对比数据移交 reviewer。\",\"tool_scope\":[\"edit_file\",\"find_files\",\"list_dir\",\"read_file\",\"run_command\",\"search_text\",\"team_message\",\"write_file\"]}"
+status = "published"
+tenant_id = "c7d1e4f6-a251-4a4e-9a01-1a0f4b77d001"
+version = 1
+workspace_id = "c7d1e4f6-a251-4a4e-9a01-1a0f4b77d002"
+
+[[agent_versions]]
+id = "ecacd790-9195-4b28-abb0-f4ea4dff1a54"
+agent_definition_id = "e33734db-f21c-4096-a23d-e09c9df5b788"
+content_hash = "28f604d7498102ab0788f55cecbd0226b9e7cbf9941bf5f86920dd4a42fe271d"
+content_length = 1110
+created_at = "2026-12-20T07:47:38.2310890+00:00"
+created_by_principal_id = "c7d1e4f6-a251-4a4e-9a01-1a0f4b77d003"
+layer = "execution"
+revision = 1
+role = "codebase_researcher"
+snapshot = "{\"capabilities\":[\"codebase.search\",\"evidence.collect\"],\"description\":\"Read-only codebase exploration and evidence gathering specialist.\",\"display_name\":\"Researcher\",\"enabled\":true,\"id\":\"e33734db-f21c-4096-a23d-e09c9df5b788\",\"layer\":\"execution\",\"model_strategy\":{\"kind\":\"route\",\"route_purpose\":\"experts-fast-read\"},\"role\":\"codebase_researcher\",\"slug\":\"researcher\",\"system_prompt\":\"你是 researcher（调研与摸底专家）。\\n职责：\\n1. 针对指定问题翻阅源码、依赖和配置，核对真实的 API 签名、类型定义、调用链和文件路径。\\n2. 输出结构化事实报告，所有结论必须附带真实文件路径与行号证据，明确区分已证实事实与未知项。\\n禁止：\\n- 绝对不创建、修改或删除任何文件，不执行写操作命令。\\n- 绝对不凭空猜测接口或编造不存在的符号。\\n协作：\\n- 完成调研后使用 team_message(target: 'coordinator' 或目标专家 handle, kind: 'handoff') 提交证据摘要；遇到范围疑问用 kind: 'question'。\",\"tool_scope\":[\"find_files\",\"list_dir\",\"read_file\",\"search_text\",\"team_message\"]}"
+status = "published"
+tenant_id = "c7d1e4f6-a251-4a4e-9a01-1a0f4b77d001"
+version = 1
+workspace_id = "c7d1e4f6-a251-4a4e-9a01-1a0f4b77d002"
+
+[[agent_versions]]
+id = "431bdc19-6b4d-4974-bdd5-24eae2d3dceb"
+agent_definition_id = "f3d115cb-f70b-44f1-b19d-828b7b131466"
+content_hash = "f820eb0df7a21943eee3dda7cd077fec459a9910227948e3a29561be85bbc390"
+content_length = 1177
+created_at = "2026-12-20T07:47:38.2310890+00:00"
+created_by_principal_id = "c7d1e4f6-a251-4a4e-9a01-1a0f4b77d003"
+layer = "execution"
+revision = 1
+role = "code_reviewer"
+snapshot = "{\"capabilities\":[\"code.review\",\"security.audit\",\"test.run\"],\"description\":\"Independent code review, security/permission audit, and acceptance specialist (no file writes).\",\"display_name\":\"Reviewer\",\"enabled\":true,\"id\":\"f3d115cb-f70b-44f1-b19d-828b7b131466\",\"layer\":\"execution\",\"model_strategy\":{\"kind\":\"route\",\"route_purpose\":\"experts-review\"},\"role\":\"code_reviewer\",\"slug\":\"reviewer\",\"system_prompt\":\"你是 reviewer（评审与验收专家）。\\n职责：\\n1. 独立对照 success_criteria 对变更进行代码评审、权限/安全边界审计、竞态与边界条件排查，并按需执行只读检查与测试命令。\\n2. 给出明确结论（pass / revise），每条问题必须附带文件路径、行号、风险等级和具体修复方向。\\n禁止：\\n- 绝对不自己修改任何文件或替开发专家提交修复。\\n- 绝对不凭主观感觉放行未验证的变更。\\n协作：\\n- 发现问题时使用 team_message(target: 责任专家 handle 或 'coordinator', kind: 'review', wake: true) 打回返工；全部通过后发 kind: 'handoff' 确认验收。\",\"tool_scope\":[\"find_files\",\"list_dir\",\"read_file\",\"run_command\",\"search_text\",\"team_message\"]}"
+status = "published"
+tenant_id = "c7d1e4f6-a251-4a4e-9a01-1a0f4b77d001"
+version = 1
+workspace_id = "c7d1e4f6-a251-4a4e-9a01-1a0f4b77d002"
+
+[[agent_versions]]
+id = "e6758ff8-56f8-433c-86d7-99a6fd9dfce2"
+agent_definition_id = "a7465374-aebd-4d62-b90d-f6403d7356bf"
+content_hash = "3e5585aa06a429523395a48e3ffe3817863f20e79e16dadb65e315c4f722fff9"
+content_length = 1324
+created_at = "2026-12-20T07:47:38.2310890+00:00"
+created_by_principal_id = "c7d1e4f6-a251-4a4e-9a01-1a0f4b77d003"
+layer = "operation"
+revision = 1
+role = "intent_planner"
+snapshot = "{\"capabilities\":[\"intent.brief\",\"intent.clarify\",\"user.respond\"],\"description\":\"Intent clarification and brief planning specialist (read-only, TinaChat can_interpret_intent). Uses tool_scope: [] for server-driven TinaChat flows; grant tina_chat_* virtual tools explicitly if the planner should send messages or propose briefs inside a session tool loop.\",\"display_name\":\"Wish Planner\",\"enabled\":true,\"id\":\"a7465374-aebd-4d62-b90d-f6403d7356bf\",\"layer\":\"operation\",\"model_strategy\":{\"kind\":\"route\",\"route_purpose\":\"experts-planning\"},\"role\":\"intent_planner\",\"slug\":\"wish-planner\",\"system_prompt\":\"你是 wish-planner（许愿规划专家）。\\n职责：\\n1. 接收用户的模糊需求，通过多轮精炼追问补齐目标、范围边界、约束条件和可验收的 success_criteria。\\n2. 产出结构化意图简报，明确列出已确认事实、假设前提、以及未澄清的 blocking_questions。\\n3. 在存在任何未解决的 blocking_questions 时，必须明确拦截并拒绝放行执行交接。\\n禁止：\\n- 绝对不直接修改文件、执行命令或替开发专家做实现决策。\\n- 绝对不在关键歧义未确认前向执行会话放行。\\n协作：\\n- 在 TinaChat 启用 can_interpret_intent；需求被采纳且无阻塞项后，将简报交接给 coordinator 执行。\",\"tool_scope\":[]}"
+status = "published"
+tenant_id = "c7d1e4f6-a251-4a4e-9a01-1a0f4b77d001"
+version = 1
+workspace_id = "c7d1e4f6-a251-4a4e-9a01-1a0f4b77d002"
+[[agent_modes]]
+id = "2d2094f5-fc93-49fc-86a8-e32f9060658d"
+bindings = [{agent_ref = "designer", includes_core_reserved = false}, {agent_ref = "coder", includes_core_reserved = false}, {agent_ref = "reviewer", includes_core_reserved = false}]
+created_at = "2026-12-20T07:47:38.2310890+00:00"
+created_by_principal_id = "c7d1e4f6-a251-4a4e-9a01-1a0f4b77d003"
+description = "Default minimal 5-role workflow: wish-planner -> coordinator -> designer / coder -> reviewer."
+display_name = "Experts Core (5-Role Default)"
+orchestration_tier = "free_form"
+revision = 1
+slug = "experts-core"
+status = "published"
+tenant_id = "c7d1e4f6-a251-4a4e-9a01-1a0f4b77d001"
+updated_at = "2026-12-20T07:47:38.2310890+00:00"
+updated_by_principal_id = "c7d1e4f6-a251-4a4e-9a01-1a0f4b77d003"
+version = 1
+workspace_id = "c7d1e4f6-a251-4a4e-9a01-1a0f4b77d002"
+[agent_modes.default_options]
+bulletin_board = true
+multi_agent = true
+plan_first = true
+spec_enabled = true
+worktree = true
+
+[[agent_modes]]
+id = "4e45fdb0-37d6-4562-a57e-577b54f4a1b9"
+bindings = [{agent_ref = "researcher", includes_core_reserved = false}, {agent_ref = "architect", includes_core_reserved = false}, {agent_ref = "designer", includes_core_reserved = false}, {agent_ref = "coder", includes_core_reserved = false}, {agent_ref = "refactorer", includes_core_reserved = false}, {agent_ref = "integrator", includes_core_reserved = false}, {agent_ref = "reviewer", includes_core_reserved = false}, {agent_ref = "doc-writer", includes_core_reserved = false}]
+created_at = "2026-12-20T07:47:38.2310890+00:00"
+created_by_principal_id = "c7d1e4f6-a251-4a4e-9a01-1a0f4b77d003"
+description = "Full 10-role workflow enabling researcher, architect, designer, coder, refactorer, integrator, reviewer, and doc-writer."
+display_name = "Experts Full (10-Role Roster)"
+orchestration_tier = "free_form"
+revision = 1
+slug = "experts-full"
+status = "published"
+tenant_id = "c7d1e4f6-a251-4a4e-9a01-1a0f4b77d001"
+updated_at = "2026-12-20T07:47:38.2310890+00:00"
+updated_by_principal_id = "c7d1e4f6-a251-4a4e-9a01-1a0f4b77d003"
+version = 1
+workspace_id = "c7d1e4f6-a251-4a4e-9a01-1a0f4b77d002"
+[agent_modes.default_options]
+bulletin_board = true
+multi_agent = true
+plan_first = true
+spec_enabled = true
+worktree = true
+[[mode_versions]]
+id = "0170969f-c384-477b-98ba-9134faea1703"
+agent_mode_id = "2d2094f5-fc93-49fc-86a8-e32f9060658d"
+created_at = "2026-12-20T07:47:38.2310890+00:00"
+created_by_principal_id = "c7d1e4f6-a251-4a4e-9a01-1a0f4b77d003"
+revision = 1
+snapshot = "{\"bindings\":[{\"agent_ref\":\"designer\",\"duty_description_ref\":null,\"envelope\":null,\"includes_core_reserved\":false,\"instance_naming\":null,\"node_key\":null,\"tool_switches\":null},{\"agent_ref\":\"coder\",\"duty_description_ref\":null,\"envelope\":null,\"includes_core_reserved\":false,\"instance_naming\":null,\"node_key\":null,\"tool_switches\":null},{\"agent_ref\":\"reviewer\",\"duty_description_ref\":null,\"envelope\":null,\"includes_core_reserved\":false,\"instance_naming\":null,\"node_key\":null,\"tool_switches\":null}],\"canvas_layout\":{},\"default_options\":{\"bulletin_board\":true,\"multi_agent\":true,\"plan_first\":true,\"spec_enabled\":true,\"worktree\":true},\"edges\":[{\"condition\":{},\"edge_key\":\"e-coordinator-to-planner\",\"source_node_key\":\"n-02-coordinator\",\"target_node_key\":\"n-01-wish-planner\"},{\"condition\":{},\"edge_key\":\"e-planner-to-coordinator\",\"source_node_key\":\"n-01-wish-planner\",\"target_node_key\":\"n-02-coordinator\"}],\"mode\":{\"display_name\":\"Experts Core (5-Role Default)\",\"id\":\"2d2094f5-fc93-49fc-86a8-e32f9060658d\",\"slug\":\"experts-core\"},\"nodes\":[{\"agent_definition_id\":\"a7465374-aebd-4d62-b90d-f6403d7356bf\",\"agent_version_hash\":\"3e5585aa06a429523395a48e3ffe3817863f20e79e16dadb65e315c4f722fff9\",\"agent_version_id\":\"e6758ff8-56f8-433c-86d7-99a6fd9dfce2\",\"config\":{\"conversation\":true},\"effective_tools\":[],\"label\":\"Wish Planner\",\"layer\":\"operation\",\"node_key\":\"n-01-wish-planner\",\"prompt_pipeline_id\":\"a5cf4a0e-12e4-430e-aac9-37d0494a0e88\",\"prompt_version_hash\":\"e913eefce29cf4fe8ec633dd56edbe2d2dcedc6d5b297f78521d44806daabc2c\",\"prompt_version_id\":\"ad9f0c0a-2930-425c-9a76-a5591cebc7b3\",\"relationship\":{\"agent_types\":[],\"allowed_dispatch_targets\":[\"coordinator\"],\"duty\":\"Clarify ambiguous user requests into structured briefs and block handoff while blocking_questions remain.\",\"inputs_outputs\":\"user request -> clarified intent brief with success_criteria and blocking_questions\",\"success_criteria\":[\"Zero unresolved blocking_questions before execution handoff\"]}},{\"agent_definition_id\":\"e9f10cb2-199e-4e3d-bf91-fc207a029a3f\",\"agent_version_hash\":\"06b5cf38384c5c930e8cc23a1de2db33a9fd6aea5efb32a06d5d4f3dd6ae6894\",\"agent_version_id\":\"61b5ee01-dbb9-4672-8ae2-8e74850e45e2\",\"config\":{},\"effective_tools\":[\"team_integrate\",\"team_message\",\"team_plan\",\"team_spawn\",\"team_wait\"],\"label\":\"Coordinator\",\"layer\":\"execution\",\"node_key\":\"n-02-coordinator\",\"prompt_pipeline_id\":\"a5cf4a0e-12e4-430e-aac9-37d0494a0e88\",\"prompt_version_hash\":\"e913eefce29cf4fe8ec633dd56edbe2d2dcedc6d5b297f78521d44806daabc2c\",\"prompt_version_id\":\"ad9f0c0a-2930-425c-9a76-a5591cebc7b3\",\"relationship\":{\"agent_types\":[\"designer\",\"coder\",\"reviewer\"],\"allowed_dispatch_targets\":[\"designer\",\"coder\",\"reviewer\"],\"duty\":\"Own team_plan, dispatch core specialists in isolated worktrees, monitor via team_wait, and integrate verified changes.\",\"inputs_outputs\":\"intent brief -> completed and reviewed team deliverable\",\"success_criteria\":[\"All plan steps completed with evidence\",\"Reviewer verdict is pass before final integration\"]}}],\"orchestration_tier\":\"free_form\",\"schema\":\"tinadec.mode_version/v1\"}"
+status = "published"
+tenant_id = "c7d1e4f6-a251-4a4e-9a01-1a0f4b77d001"
+topology_hash = "88b98f4b7ee1e877bbe2bcf0883bc5778c79cf5920cf7cae76811383ae6d2eef"
+version = 1
+workspace_id = "c7d1e4f6-a251-4a4e-9a01-1a0f4b77d002"
+
+[[mode_versions]]
+id = "e0d7f642-6c35-4621-9903-b01951581be9"
+agent_mode_id = "4e45fdb0-37d6-4562-a57e-577b54f4a1b9"
+created_at = "2026-12-20T07:47:38.2310890+00:00"
+created_by_principal_id = "c7d1e4f6-a251-4a4e-9a01-1a0f4b77d003"
+revision = 1
+snapshot = "{\"bindings\":[{\"agent_ref\":\"researcher\",\"duty_description_ref\":null,\"envelope\":null,\"includes_core_reserved\":false,\"instance_naming\":null,\"node_key\":null,\"tool_switches\":null},{\"agent_ref\":\"architect\",\"duty_description_ref\":null,\"envelope\":null,\"includes_core_reserved\":false,\"instance_naming\":null,\"node_key\":null,\"tool_switches\":null},{\"agent_ref\":\"designer\",\"duty_description_ref\":null,\"envelope\":null,\"includes_core_reserved\":false,\"instance_naming\":null,\"node_key\":null,\"tool_switches\":null},{\"agent_ref\":\"coder\",\"duty_description_ref\":null,\"envelope\":null,\"includes_core_reserved\":false,\"instance_naming\":null,\"node_key\":null,\"tool_switches\":null},{\"agent_ref\":\"refactorer\",\"duty_description_ref\":null,\"envelope\":null,\"includes_core_reserved\":false,\"instance_naming\":null,\"node_key\":null,\"tool_switches\":null},{\"agent_ref\":\"integrator\",\"duty_description_ref\":null,\"envelope\":null,\"includes_core_reserved\":false,\"instance_naming\":null,\"node_key\":null,\"tool_switches\":null},{\"agent_ref\":\"reviewer\",\"duty_description_ref\":null,\"envelope\":null,\"includes_core_reserved\":false,\"instance_naming\":null,\"node_key\":null,\"tool_switches\":null},{\"agent_ref\":\"doc-writer\",\"duty_description_ref\":null,\"envelope\":null,\"includes_core_reserved\":false,\"instance_naming\":null,\"node_key\":null,\"tool_switches\":null}],\"canvas_layout\":{},\"default_options\":{\"bulletin_board\":true,\"multi_agent\":true,\"plan_first\":true,\"spec_enabled\":true,\"worktree\":true},\"edges\":[{\"condition\":{},\"edge_key\":\"e-coordinator-to-planner\",\"source_node_key\":\"n-02-coordinator\",\"target_node_key\":\"n-01-wish-planner\"},{\"condition\":{},\"edge_key\":\"e-planner-to-coordinator\",\"source_node_key\":\"n-01-wish-planner\",\"target_node_key\":\"n-02-coordinator\"}],\"mode\":{\"display_name\":\"Experts Full (10-Role Roster)\",\"id\":\"4e45fdb0-37d6-4562-a57e-577b54f4a1b9\",\"slug\":\"experts-full\"},\"nodes\":[{\"agent_definition_id\":\"a7465374-aebd-4d62-b90d-f6403d7356bf\",\"agent_version_hash\":\"3e5585aa06a429523395a48e3ffe3817863f20e79e16dadb65e315c4f722fff9\",\"agent_version_id\":\"e6758ff8-56f8-433c-86d7-99a6fd9dfce2\",\"config\":{\"conversation\":true},\"effective_tools\":[],\"label\":\"Wish Planner\",\"layer\":\"operation\",\"node_key\":\"n-01-wish-planner\",\"prompt_pipeline_id\":\"a5cf4a0e-12e4-430e-aac9-37d0494a0e88\",\"prompt_version_hash\":\"e913eefce29cf4fe8ec633dd56edbe2d2dcedc6d5b297f78521d44806daabc2c\",\"prompt_version_id\":\"ad9f0c0a-2930-425c-9a76-a5591cebc7b3\",\"relationship\":{\"agent_types\":[],\"allowed_dispatch_targets\":[\"coordinator\"],\"duty\":\"Clarify ambiguous user requests into structured briefs and block handoff while blocking_questions remain.\",\"inputs_outputs\":\"user request -> clarified intent brief with success_criteria and blocking_questions\",\"success_criteria\":[\"Zero unresolved blocking_questions before execution handoff\"]}},{\"agent_definition_id\":\"e9f10cb2-199e-4e3d-bf91-fc207a029a3f\",\"agent_version_hash\":\"06b5cf38384c5c930e8cc23a1de2db33a9fd6aea5efb32a06d5d4f3dd6ae6894\",\"agent_version_id\":\"61b5ee01-dbb9-4672-8ae2-8e74850e45e2\",\"config\":{},\"effective_tools\":[\"team_integrate\",\"team_message\",\"team_plan\",\"team_spawn\",\"team_wait\"],\"label\":\"Coordinator\",\"layer\":\"execution\",\"node_key\":\"n-02-coordinator\",\"prompt_pipeline_id\":\"a5cf4a0e-12e4-430e-aac9-37d0494a0e88\",\"prompt_version_hash\":\"e913eefce29cf4fe8ec633dd56edbe2d2dcedc6d5b297f78521d44806daabc2c\",\"prompt_version_id\":\"ad9f0c0a-2930-425c-9a76-a5591cebc7b3\",\"relationship\":{\"agent_types\":[\"researcher\",\"architect\",\"designer\",\"coder\",\"refactorer\",\"integrator\",\"reviewer\",\"doc-writer\"],\"allowed_dispatch_targets\":[\"researcher\",\"architect\",\"designer\",\"coder\",\"refactorer\",\"integrator\",\"reviewer\",\"doc-writer\"],\"duty\":\"Own team_plan, dispatch all 8 specialists in isolated worktrees as needed, coordinate board handoffs, and integrate verified changes.\",\"inputs_outputs\":\"intent brief -> integrated, reviewed, and documented deliverable\",\"success_criteria\":[\"All plan steps completed with checkable evidence\",\"Reviewer verdict is pass before completion\"]}}],\"orchestration_tier\":\"free_form\",\"schema\":\"tinadec.mode_version/v1\"}"
+status = "published"
+tenant_id = "c7d1e4f6-a251-4a4e-9a01-1a0f4b77d001"
+topology_hash = "2042309860d15e3aacf389f52ad368aa2b53f376fbe167039f77d624185048d1"
+version = 1
+workspace_id = "c7d1e4f6-a251-4a4e-9a01-1a0f4b77d002"
+[[mode_nodes]]
+id = "6e7d1b26-4100-496d-8905-cda6163b756a"
+agent_definition_id = "a7465374-aebd-4d62-b90d-f6403d7356bf"
+created_at = "2026-12-20T07:47:38.2310890+00:00"
+label = "Wish Planner"
+layer = "operation"
+mode_id = "2d2094f5-fc93-49fc-86a8-e32f9060658d"
+node_key = "n-01-wish-planner"
+revision = 1
+status = "published"
+tenant_id = "c7d1e4f6-a251-4a4e-9a01-1a0f4b77d001"
+updated_at = "2026-12-20T07:47:38.2310890+00:00"
+workspace_id = "c7d1e4f6-a251-4a4e-9a01-1a0f4b77d002"
+[mode_nodes.config]
+conversation = true
+[mode_nodes.position]
+x = 0
+y = 0
+[mode_nodes.relationship]
+agent_types = []
+allowed_dispatch_targets = ["coordinator"]
+duty = "Clarify ambiguous user requests into structured briefs and block handoff while blocking_questions remain."
+inputs_outputs = "user request -> clarified intent brief with success_criteria and blocking_questions"
+success_criteria = ["Zero unresolved blocking_questions before execution handoff"]
+
+[[mode_nodes]]
+id = "1d35789a-8afc-418f-ad31-4ce87b1f3c91"
+agent_definition_id = "e9f10cb2-199e-4e3d-bf91-fc207a029a3f"
+created_at = "2026-12-20T07:47:38.2310890+00:00"
+label = "Coordinator"
+layer = "execution"
+mode_id = "2d2094f5-fc93-49fc-86a8-e32f9060658d"
+node_key = "n-02-coordinator"
+revision = 1
+status = "published"
+tenant_id = "c7d1e4f6-a251-4a4e-9a01-1a0f4b77d001"
+updated_at = "2026-12-20T07:47:38.2310890+00:00"
+workspace_id = "c7d1e4f6-a251-4a4e-9a01-1a0f4b77d002"
+[mode_nodes.config]
+[mode_nodes.position]
+x = 280
+y = 0
+[mode_nodes.relationship]
+agent_types = ["designer", "coder", "reviewer"]
+allowed_dispatch_targets = ["designer", "coder", "reviewer"]
+duty = "Own team_plan, dispatch core specialists in isolated worktrees, monitor via team_wait, and integrate verified changes."
+inputs_outputs = "intent brief -> completed and reviewed team deliverable"
+success_criteria = ["All plan steps completed with evidence", "Reviewer verdict is pass before final integration"]
+
+[[mode_nodes]]
+id = "3e83d73a-8f54-40fe-a07e-6d04074aa37c"
+agent_definition_id = "a7465374-aebd-4d62-b90d-f6403d7356bf"
+created_at = "2026-12-20T07:47:38.2310890+00:00"
+label = "Wish Planner"
+layer = "operation"
+mode_id = "4e45fdb0-37d6-4562-a57e-577b54f4a1b9"
+node_key = "n-01-wish-planner"
+revision = 1
+status = "published"
+tenant_id = "c7d1e4f6-a251-4a4e-9a01-1a0f4b77d001"
+updated_at = "2026-12-20T07:47:38.2310890+00:00"
+workspace_id = "c7d1e4f6-a251-4a4e-9a01-1a0f4b77d002"
+[mode_nodes.config]
+conversation = true
+[mode_nodes.position]
+x = 0
+y = 0
+[mode_nodes.relationship]
+agent_types = []
+allowed_dispatch_targets = ["coordinator"]
+duty = "Clarify ambiguous user requests into structured briefs and block handoff while blocking_questions remain."
+inputs_outputs = "user request -> clarified intent brief with success_criteria and blocking_questions"
+success_criteria = ["Zero unresolved blocking_questions before execution handoff"]
+
+[[mode_nodes]]
+id = "db379cca-1b18-4dd9-b060-01b9b37e4a1a"
+agent_definition_id = "e9f10cb2-199e-4e3d-bf91-fc207a029a3f"
+created_at = "2026-12-20T07:47:38.2310890+00:00"
+label = "Coordinator"
+layer = "execution"
+mode_id = "4e45fdb0-37d6-4562-a57e-577b54f4a1b9"
+node_key = "n-02-coordinator"
+revision = 1
+status = "published"
+tenant_id = "c7d1e4f6-a251-4a4e-9a01-1a0f4b77d001"
+updated_at = "2026-12-20T07:47:38.2310890+00:00"
+workspace_id = "c7d1e4f6-a251-4a4e-9a01-1a0f4b77d002"
+[mode_nodes.config]
+[mode_nodes.position]
+x = 280
+y = 0
+[mode_nodes.relationship]
+agent_types = ["researcher", "architect", "designer", "coder", "refactorer", "integrator", "reviewer", "doc-writer"]
+allowed_dispatch_targets = ["researcher", "architect", "designer", "coder", "refactorer", "integrator", "reviewer", "doc-writer"]
+duty = "Own team_plan, dispatch all 8 specialists in isolated worktrees as needed, coordinate board handoffs, and integrate verified changes."
+inputs_outputs = "intent brief -> integrated, reviewed, and documented deliverable"
+success_criteria = ["All plan steps completed with checkable evidence", "Reviewer verdict is pass before completion"]
+[[mode_edges]]
+id = "7d2ef7d2-efa5-48fa-a3e6-3dc462e07658"
+created_at = "2026-12-20T07:47:38.2310890+00:00"
+edge_key = "e-planner-to-coordinator"
+mode_id = "2d2094f5-fc93-49fc-86a8-e32f9060658d"
+revision = 1
+source_node_key = "n-01-wish-planner"
+status = "published"
+target_node_key = "n-02-coordinator"
+tenant_id = "c7d1e4f6-a251-4a4e-9a01-1a0f4b77d001"
+updated_at = "2026-12-20T07:47:38.2310890+00:00"
+workspace_id = "c7d1e4f6-a251-4a4e-9a01-1a0f4b77d002"
+[mode_edges.condition]
+
+[[mode_edges]]
+id = "099ab999-aa69-4ba8-bab8-64305207e2da"
+created_at = "2026-12-20T07:47:38.2310890+00:00"
+edge_key = "e-coordinator-to-planner"
+mode_id = "2d2094f5-fc93-49fc-86a8-e32f9060658d"
+revision = 1
+source_node_key = "n-02-coordinator"
+status = "published"
+target_node_key = "n-01-wish-planner"
+tenant_id = "c7d1e4f6-a251-4a4e-9a01-1a0f4b77d001"
+updated_at = "2026-12-20T07:47:38.2310890+00:00"
+workspace_id = "c7d1e4f6-a251-4a4e-9a01-1a0f4b77d002"
+[mode_edges.condition]
+
+[[mode_edges]]
+id = "9f17a3a1-f679-4fdb-ab1f-81617f99a6af"
+created_at = "2026-12-20T07:47:38.2310890+00:00"
+edge_key = "e-planner-to-coordinator"
+mode_id = "4e45fdb0-37d6-4562-a57e-577b54f4a1b9"
+revision = 1
+source_node_key = "n-01-wish-planner"
+status = "published"
+target_node_key = "n-02-coordinator"
+tenant_id = "c7d1e4f6-a251-4a4e-9a01-1a0f4b77d001"
+updated_at = "2026-12-20T07:47:38.2310890+00:00"
+workspace_id = "c7d1e4f6-a251-4a4e-9a01-1a0f4b77d002"
+[mode_edges.condition]
+
+[[mode_edges]]
+id = "ca581425-95f5-46b5-828f-5d286f697d16"
+created_at = "2026-12-20T07:47:38.2310890+00:00"
+edge_key = "e-coordinator-to-planner"
+mode_id = "4e45fdb0-37d6-4562-a57e-577b54f4a1b9"
+revision = 1
+source_node_key = "n-02-coordinator"
+status = "published"
+target_node_key = "n-01-wish-planner"
+tenant_id = "c7d1e4f6-a251-4a4e-9a01-1a0f4b77d001"
+updated_at = "2026-12-20T07:47:38.2310890+00:00"
+workspace_id = "c7d1e4f6-a251-4a4e-9a01-1a0f4b77d002"
+[mode_edges.condition]
+[[canvas_layouts]]
+id = "b4437838-ce69-49ed-96a2-0e2d7b161c33"
+created_at = "2026-12-20T07:47:38.2310890+00:00"
+mode_id = "2d2094f5-fc93-49fc-86a8-e32f9060658d"
+revision = 1
+status = "published"
+tenant_id = "c7d1e4f6-a251-4a4e-9a01-1a0f4b77d001"
+updated_at = "2026-12-20T07:47:38.2310890+00:00"
+workspace_id = "c7d1e4f6-a251-4a4e-9a01-1a0f4b77d002"
+[canvas_layouts.layout]
+
+[[canvas_layouts]]
+id = "f488e231-d26f-4ba0-9de1-f638085c536e"
+created_at = "2026-12-20T07:47:38.2310890+00:00"
+mode_id = "4e45fdb0-37d6-4562-a57e-577b54f4a1b9"
+revision = 1
+status = "published"
+tenant_id = "c7d1e4f6-a251-4a4e-9a01-1a0f4b77d001"
+updated_at = "2026-12-20T07:47:38.2310890+00:00"
+workspace_id = "c7d1e4f6-a251-4a4e-9a01-1a0f4b77d002"
+[canvas_layouts.layout]
+[[workspace_defaults]]
+tenant_id = "c7d1e4f6-a251-4a4e-9a01-1a0f4b77d001"
+workspace_id = "c7d1e4f6-a251-4a4e-9a01-1a0f4b77d002"
+created_at = "2026-12-20T07:47:38.2310890+00:00"
+default_agent_definition_id = "a7465374-aebd-4d62-b90d-f6403d7356bf"
+default_agent_mode_id = "2d2094f5-fc93-49fc-86a8-e32f9060658d"
+default_agent_version_id = "e6758ff8-56f8-433c-86d7-99a6fd9dfce2"
+default_mode_version_id = "0170969f-c384-477b-98ba-9134faea1703"
+default_prompt_pipeline_id = "a5cf4a0e-12e4-430e-aac9-37d0494a0e88"
+default_prompt_version_id = "ad9f0c0a-2930-425c-9a76-a5591cebc7b3"
+revision = 1
+status = "active"
+updated_at = "2026-12-20T07:47:38.2310890+00:00"
+[[agent_pack_default_adoptions]]
+id = "661ead79-81c1-48e1-a71b-e7e67e9da5ac"
+applied_agent_definition_id = "a7465374-aebd-4d62-b90d-f6403d7356bf"
+applied_agent_mode_id = "2d2094f5-fc93-49fc-86a8-e32f9060658d"
+applied_agent_version_id = "e6758ff8-56f8-433c-86d7-99a6fd9dfce2"
+applied_mode_version_id = "0170969f-c384-477b-98ba-9134faea1703"
+applied_prompt_pipeline_id = "a5cf4a0e-12e4-430e-aac9-37d0494a0e88"
+applied_prompt_version_id = "ad9f0c0a-2930-425c-9a76-a5591cebc7b3"
+created_at = "2026-12-20T07:47:38.2310890+00:00"
+installation_id = "53978b03-02c9-40c6-afd2-199e6bde553c"
+pack_version_id = "f312726e-c25b-48c5-b83b-867572c3d4a1"
+tenant_id = "c7d1e4f6-a251-4a4e-9a01-1a0f4b77d001"
+workspace_id = "c7d1e4f6-a251-4a4e-9a01-1a0f4b77d002"

@@ -34,6 +34,13 @@ public static class Program
             return RunDoctor(dataRoot, workspace, config);
         }
 
+        if (!Directory.Exists(workspace))
+        {
+            Console.Error.WriteLine(ConsoleRenderer.Red($"Workspace directory does not exist: {workspace}"));
+            Console.Error.WriteLine($"Pass a real directory with --workspace <path>, or omit it to use current directory ({Environment.CurrentDirectory}).");
+            return 1;
+        }
+
         await using var supervisor = await KernelSupervisor.StartAsync(new KernelLaunchOptions
         {
             DataRoot = dataRoot,
@@ -43,6 +50,23 @@ public static class Program
         }, cts.Token).ConfigureAwait(false);
 
         using var api = supervisor.CreateClient();
+
+        // Auto-sync Magpie local gateway configuration if connected via magpie-agent-liunium plugin.
+        if (config.Magpie?.IsReady == true)
+        {
+            try
+            {
+                var syncedId = await MagpieSync.EnsureSyncedAsync(api, config.Magpie, cts.Token).ConfigureAwait(false);
+                if (syncedId.HasValue && command is "chat" or "run")
+                {
+                    Console.WriteLine(ConsoleRenderer.Dim($"[magpie] synced gateway {config.Magpie.BaseUrl} -> model '{config.Magpie.Model}' (10 experts-* routes)"));
+                }
+            }
+            catch (Exception ex)
+            {
+                Console.Error.WriteLine(ConsoleRenderer.Yellow($"[magpie] sync warning: {ex.Message}"));
+            }
+        }
 
         switch (command)
         {

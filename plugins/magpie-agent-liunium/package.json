@@ -1,0 +1,8 @@
+{
+  "name": "magpie-agent-liunium",
+  "version": "0.1.0",
+  "description": "Magpie agent plugin for managing LiuniumAgent (Liunium v0.1.0 Layer 2) model gateway configuration",
+  "magpie": {
+    "agent": "./liunium-agent.agent.js"
+  }
+}

@@ -1,0 +1,52 @@
+schema_version = 1
+version = 2
+[[model_provider_instances]]
+id = "ccbfad72-5b61-4903-a003-a12087bf9b39"
+connection_kind = "api-key"
+created_at = "2026-12-20T07:47:37.6721720+00:00"
+created_by_principal_id = "c7d1e4f6-a251-4a4e-9a01-1a0f4b77d003"
+current_version_id = "93334961-7afd-4fad-bbc0-7d965502df97"
+display_name = "OpenAI (dev default)"
+driver = "openai"
+enabled = true
+revision = 0
+scope = "workspace"
+secret_reference = "provider-ccbfad725b614903a003a12087bf9b39"
+tenant_id = "c7d1e4f6-a251-4a4e-9a01-1a0f4b77d001"
+updated_at = "0001-01-01T00:00:00.0000000+00:00"
+updated_by_principal_id = "00000000-0000-0000-0000-000000000000"
+workspace_id = "c7d1e4f6-a251-4a4e-9a01-1a0f4b77d002"
+[[model_provider_versions]]
+id = "93334961-7afd-4fad-bbc0-7d965502df97"
+content_hash = "83aada1c474692668444918c3597f4036d7ee179d32f0d2f471482edbf80ef7b"
+content_length = 86
+content_reference = "content/tenants/c7d1e4f6a2514a4e9a011a0f4b77d001/c7d1e4f6a2514a4e9a011a0f4b77d002/model-config/83aada1c474692668444918c3597f4036d7ee179d32f0d2f471482edbf80ef7b"
+content = "{\"base_url\":\"https://api.openai.com/v1\",\"model\":\"gpt-4o-mini\",\"capabilities\":[\"chat\"]}"
+created_at = "2026-12-20T07:47:37.6721720+00:00"
+created_by_principal_id = "c7d1e4f6-a251-4a4e-9a01-1a0f4b77d003"
+provider_id = "ccbfad72-5b61-4903-a003-a12087bf9b39"
+version = 1
+[[model_routes]]
+id = "cb771b40-c151-42a2-89e9-0f0c3c75cf0a"
+created_at = "2026-12-20T07:47:37.6721720+00:00"
+created_by_principal_id = "c7d1e4f6-a251-4a4e-9a01-1a0f4b77d003"
+current_version_id = "ad3a203b-bfdf-4611-8a2e-e8df9a8609cb"
+purpose = "chat"
+revision = 0
+scope = "workspace"
+tenant_id = "c7d1e4f6-a251-4a4e-9a01-1a0f4b77d001"
+updated_at = "0001-01-01T00:00:00.0000000+00:00"
+updated_by_principal_id = "00000000-0000-0000-0000-000000000000"
+workspace_id = "c7d1e4f6-a251-4a4e-9a01-1a0f4b77d002"
+[[model_route_versions]]
+id = "ad3a203b-bfdf-4611-8a2e-e8df9a8609cb"
+created_at = "2026-12-20T07:47:37.6721720+00:00"
+created_by_principal_id = "c7d1e4f6-a251-4a4e-9a01-1a0f4b77d003"
+route_id = "cb771b40-c151-42a2-89e9-0f0c3c75cf0a"
+version = 1
+[[model_route_candidates]]
+id = "df2adbe5-0269-437d-9c2c-223bba3b1620"
+model = "gpt-4o-mini"
+position = 0
+provider_instance_id = "ccbfad72-5b61-4903-a003-a12087bf9b39"
+route_version_id = "ad3a203b-bfdf-4611-8a2e-e8df9a8609cb"

@@ -1,0 +1,16 @@
+schema_version = 1
+project_id = "e27dacad-b20c-4989-bc83-3e83d61b7fa9"
+backend = "sqlite"
+configuration_version = 1
+initialized_at = "2026-12-20T07:47:53.2127920+00:00"
+defaults_digest = "f5381cecdc39d0ea99ae01e5f1d44eb8b7a22f3d65a0623218b44cdf0eed1f8e"
+
+[workspace]
+name = "LiuniumAgent"
+primary_root_id = "primary"
+icon = "folder"
+color = "default"
+
+[[workspace.roots]]
+id = "primary"
+path = "."
