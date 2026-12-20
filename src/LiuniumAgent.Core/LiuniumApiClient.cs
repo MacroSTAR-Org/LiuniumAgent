@@ -119,11 +119,29 @@ public sealed class LiuniumApiClient : IDisposable
     public Task<JsonElement> ListRoutesAsync(CancellationToken ct = default) =>
         GetJsonAsync("/api/v1/model-routes", ct);
 
-    public Task<JsonElement> SetRouteCandidatesAsync(string purpose, IEnumerable<(Guid ProviderId, string Model)> candidates, CancellationToken ct = default) =>
-        PutJsonAsync($"/api/v1/model-routes/{Uri.EscapeDataString(purpose)}", new
+    public async Task<JsonElement> SetRouteCandidatesAsync(string purpose, IEnumerable<(Guid ProviderId, string Model)> candidates, CancellationToken ct = default)
+    {
+        var payload = new
         {
             candidates = candidates.Select(c => new { provider_instance_id = c.ProviderId, model = c.Model }).ToArray()
-        }, ct: ct);
+        };
+        var path = $"/api/v1/model-routes/{Uri.EscapeDataString(purpose)}";
+        try
+        {
+            return await PutJsonAsync(path, payload, ct: ct).ConfigureAwait(false);
+        }
+        catch (LiuniumApiException ex) when (ex.StatusCode == 428)
+        {
+            // Fetch current numeric revision for If-Match and retry once.
+            var routes = ExtractArray(await ListRoutesAsync(ct).ConfigureAwait(false));
+            var existing = routes.FirstOrDefault(r =>
+                r.TryGetProperty("purpose", out var p) && string.Equals(p.GetString(), purpose, StringComparison.OrdinalIgnoreCase));
+            var rev = existing.ValueKind == JsonValueKind.Object && existing.TryGetProperty("revision", out var revEl)
+                ? revEl.ToString()
+                : "0";
+            return await PutJsonAsync(path, payload, ifMatch: rev, ct: ct).ConfigureAwait(false);
+        }
+    }
 
     public Task<JsonElement> PreviewModelResolutionAsync(string routePurpose, CancellationToken ct = default) =>
         PostJsonAsync("/api/v1/model-resolution/preview", new
@@ -191,9 +209,8 @@ public sealed class LiuniumApiClient : IDisposable
     public Task<JsonElement> SubmitInteractionAsync(Guid sessionId, string text, string? clientRequestId = null, CancellationToken ct = default) =>
         PostJsonAsync($"/api/v1/sessions/{sessionId}/interactions", new
         {
-            text,
-            client_request_id = clientRequestId ?? $"cli-{Guid.NewGuid():N}",
-            kind = "ask"
+            content = text,
+            client_request_id = clientRequestId ?? $"cli-{Guid.NewGuid():N}"
         }, ct);
 
     public Task<JsonElement> GetRunOrchestrationAsync(Guid runId, CancellationToken ct = default) =>

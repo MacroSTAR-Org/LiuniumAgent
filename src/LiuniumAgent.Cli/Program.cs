@@ -21,7 +21,7 @@ public static class Program
         var mode = GetOption(args, "--mode") ?? config.DefaultMode;
         var portOpt = int.TryParse(GetOption(args, "--port"), out var p) ? p : (int?)null;
 
-        var command = args.FirstOrDefault(a => !a.StartsWith('-'))?.ToLowerInvariant() ?? "chat";
+        var command = GetPositional(args, 0)?.ToLowerInvariant() ?? "chat";
 
         if (command is "help" or "-h" or "--help")
         {

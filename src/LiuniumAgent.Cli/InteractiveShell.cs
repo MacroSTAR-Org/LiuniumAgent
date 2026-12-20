@@ -17,9 +17,12 @@ public sealed class InteractiveShell
     private string _workspace;
     private string _activeMode;
     private Guid? _projectId;
+    private string? _storageId;
     private Guid? _sessionId;
     private Guid? _activeRunId;
     private long _lastEventSeq;
+
+    private LiuniumApiClient ScopedApi => _storageId is not null ? _api.WithStorageScope(_storageId) : _api;
 
     public InteractiveShell(LiuniumApiClient api, AgentConfig config, string dataRoot, string workspace, string mode)
     {
@@ -137,6 +140,7 @@ public sealed class InteractiveShell
                     }
                     _workspace = full;
                     _projectId = null;
+                    _storageId = null;
                     _sessionId = null;
                     _config.DefaultWorkspace = full;
                     _config.Save(_dataRoot);
@@ -169,7 +173,7 @@ public sealed class InteractiveShell
             case "/cancel":
                 if (_activeRunId.HasValue)
                 {
-                    await _api.CancelRunAsync(_activeRunId.Value, ct).ConfigureAwait(false);
+                    await ScopedApi.CancelRunAsync(_activeRunId.Value, ct).ConfigureAwait(false);
                     Console.WriteLine(ConsoleRenderer.Yellow($"Cancelled run {_activeRunId.Value}."));
                 }
                 else
@@ -196,25 +200,24 @@ public sealed class InteractiveShell
         if (_sessionId.HasValue) return;
 
         var modeVersionId = await _api.ResolvePublishedModeVersionIdAsync(_activeMode, ct).ConfigureAwait(false);
-        string? storageId = null;
         if (!_projectId.HasValue)
         {
             var projectName = new DirectoryInfo(_workspace).Name;
             if (string.IsNullOrWhiteSpace(projectName)) projectName = "workspace";
             var project = await _api.CreateProjectAsync(projectName, _workspace, ct).ConfigureAwait(false);
             _projectId = project.GetProperty("id").GetGuid();
-            storageId = ConsoleRenderer.TryGetString(project, "storage_id");
+            _storageId = ConsoleRenderer.TryGetString(project, "storage_id");
         }
 
-        var scoped = storageId is not null ? _api.WithStorageScope(storageId) : _api;
-        var session = await scoped.CreateSessionAsync(_projectId.Value, $"{_activeMode} session", modeVersionId, ct).ConfigureAwait(false);
+        var session = await ScopedApi.CreateSessionAsync(_projectId.Value, $"{_activeMode} session", modeVersionId, ct).ConfigureAwait(false);
         _sessionId = session.GetProperty("id").GetGuid();
     }
 
     private async Task SendPromptAndStreamAsync(string prompt, CancellationToken ct)
     {
         await EnsureSessionAsync(ct).ConfigureAwait(false);
-        var resp = await _api.SubmitInteractionAsync(_sessionId!.Value, prompt, ct: ct).ConfigureAwait(false);
+        var scoped = ScopedApi;
+        var resp = await scoped.SubmitInteractionAsync(_sessionId!.Value, prompt, ct: ct).ConfigureAwait(false);
 
         if (resp.TryGetProperty("run_id", out var rId) && rId.ValueKind == JsonValueKind.String && rId.TryGetGuid(out var runGuid))
         {
@@ -222,7 +225,7 @@ public sealed class InteractiveShell
             _lastEventSeq = 0;
             Console.WriteLine(ConsoleRenderer.Dim($"[run {runGuid}] streaming..."));
 
-            await foreach (var ev in _api.StreamRunEventsAsync(runGuid, _lastEventSeq > 0 ? _lastEventSeq : null, ct).ConfigureAwait(false))
+            await foreach (var ev in scoped.StreamRunEventsAsync(runGuid, _lastEventSeq > 0 ? _lastEventSeq : null, ct).ConfigureAwait(false))
             {
                 if (long.TryParse(ev.Id, out var seq)) _lastEventSeq = seq;
                 ConsoleRenderer.RenderSseEvent(ev);
