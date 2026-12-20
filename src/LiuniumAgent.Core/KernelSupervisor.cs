@@ -16,7 +16,7 @@ public sealed class KernelLaunchOptions
     public string? McpConfigPath { get; init; }
     public int? Port { get; init; }
     public bool EnableStorageScopes { get; init; } = true;
-    public TimeSpan StartupTimeout { get; init; } = TimeSpan.FromSeconds(45);
+    public TimeSpan StartupTimeout { get; init; } = TimeSpan.FromSeconds(90);
     public IDictionary<string, string>? ExtraEnv { get; init; }
 }
 
