@@ -78,15 +78,29 @@ public sealed class PathGuard
         return canonicalPath.Replace('\\', '/');
     }
 
+    private const int MaxSymlinkHops = 40;
+
     /// <summary>
-    /// Normalizes a path across platforms, resolving existing symlinks (including macOS /var -> /private/var)
-    /// and walking up to the deepest existing ancestor when the target does not yet exist.
+    /// Normalizes a path across platforms, resolving existing and dangling symlinks segment by segment
+    /// (including macOS /var -> /private/var and symlink/.. traversal) and throwing on symlink loops.
     /// </summary>
     public static string CanonicalizePath(string path)
     {
-        var full = Path.GetFullPath(path.Trim());
-        var resolved = ResolveSymlinksBestEffort(full);
-        return TrimTrailingSeparators(Path.GetFullPath(resolved));
+        if (string.IsNullOrWhiteSpace(path))
+            throw new ToolBoundaryException("invalid_path", "Path must not be empty.");
+
+        if (path.IndexOf('\0') >= 0)
+            throw new ToolBoundaryException("invalid_path", "Path contains invalid NUL character.");
+
+        var normalized = path.Trim();
+        var baseDir = Path.IsPathRooted(normalized)
+            ? (Path.GetPathRoot(normalized) ?? Path.DirectorySeparatorChar.ToString())
+            : ResolvePathSegments(
+                Path.GetPathRoot(Environment.CurrentDirectory) ?? Path.DirectorySeparatorChar.ToString(),
+                Environment.CurrentDirectory,
+                normalizedForError: path);
+
+        return ResolvePathSegments(baseDir, normalized, normalizedForError: path);
     }
 
     private string CombineAndCanonicalize(string rawPath)
@@ -98,13 +112,11 @@ public sealed class PathGuard
             throw new ToolBoundaryException("invalid_path", "Path contains invalid NUL character.");
 
         var normalized = rawPath.Trim();
-        var combined = Path.IsPathRooted(normalized)
-            ? normalized
-            : Path.Combine(_workspaceRoot, normalized);
+        var baseDir = Path.IsPathRooted(normalized)
+            ? (Path.GetPathRoot(normalized) ?? Path.DirectorySeparatorChar.ToString())
+            : _workspaceRoot;
 
-        // Quick full-path check first before symlink walk to catch obvious traversals early.
-        var full = Path.GetFullPath(combined);
-        return TrimTrailingSeparators(Path.GetFullPath(ResolveSymlinksBestEffort(full)));
+        return ResolvePathSegments(baseDir, normalized, normalizedForError: rawPath);
     }
 
     private bool IsWithinRoot(string candidate, string root)
@@ -119,81 +131,114 @@ public sealed class PathGuard
         return candidate.StartsWith(prefix, _comparison);
     }
 
-    private static string ResolveSymlinksBestEffort(string fullPath)
+    /// <summary>
+    /// Resolves path segments strictly left-to-right like POSIX realpath, inspecting LinkTarget on every
+    /// segment without calling File.Exists/Directory.Exists (which return false for dangling symlinks).
+    /// </summary>
+    private static string ResolvePathSegments(string baseDir, string rawPath, string normalizedForError)
     {
-        // Walk up to the deepest existing ancestor, resolving symlink chains at each step.
-        var current = fullPath;
-        var remainder = new Stack<string>();
+        var current = TrimTrailingSeparators(Path.GetFullPath(baseDir));
+        var pending = new LinkedList<string>();
 
-        while (!string.IsNullOrEmpty(current))
+        var relativePart = rawPath;
+        if (Path.IsPathRooted(rawPath))
         {
-            if (File.Exists(current) || Directory.Exists(current))
+            var root = Path.GetPathRoot(rawPath) ?? string.Empty;
+            current = TrimTrailingSeparators(root);
+            relativePart = rawPath[root.Length..];
+        }
+
+        EnqueueSegments(pending, relativePart, prepend: false);
+
+        var hops = 0;
+        while (pending.Count > 0)
+        {
+            var segment = pending.First!.Value;
+            pending.RemoveFirst();
+
+            if (string.IsNullOrEmpty(segment) || segment == ".")
+                continue;
+
+            if (segment == "..")
             {
-                var resolvedBase = ResolveFinalTarget(current);
-                while (remainder.Count > 0)
-                {
-                    resolvedBase = Path.Combine(resolvedBase, remainder.Pop());
-                }
-                return resolvedBase;
+                var parent = Path.GetDirectoryName(current);
+                if (!string.IsNullOrEmpty(parent))
+                    current = TrimTrailingSeparators(parent);
+                continue;
             }
 
-            var name = Path.GetFileName(current);
-            var parent = Path.GetDirectoryName(current);
-            if (string.IsNullOrEmpty(parent) || string.Equals(parent, current, StringComparison.Ordinal))
-                break;
+            var next = Path.Combine(current, segment);
+            var linkTarget = TryGetLinkTarget(next);
+            if (linkTarget is not null)
+            {
+                hops++;
+                if (hops > MaxSymlinkHops)
+                {
+                    throw new ToolBoundaryException("symlink_loop",
+                        $"Path '{normalizedForError}' exceeded maximum symlink depth ({MaxSymlinkHops}).");
+                }
 
-            remainder.Push(name);
-            current = parent;
-        }
+                if (Path.IsPathRooted(linkTarget))
+                {
+                    var targetRoot = Path.GetPathRoot(linkTarget) ?? Path.DirectorySeparatorChar.ToString();
+                    current = TrimTrailingSeparators(targetRoot);
+                    EnqueueSegments(pending, linkTarget[targetRoot.Length..], prepend: true);
+                }
+                else
+                {
+                    // Relative symlink resolves relative to current (the canonicalized parent directory).
+                    EnqueueSegments(pending, linkTarget, prepend: true);
+                }
+                continue;
+            }
 
-        return fullPath;
-    }
-
-    private static string ResolveFinalTarget(string existingPath)
-    {
-        // Iteratively resolve links across every path segment (handles macOS /var -> /private/var
-        // and nested symlinks anywhere in the ancestor chain).
-        var root = Path.GetPathRoot(existingPath) ?? string.Empty;
-        var relative = existingPath[root.Length..];
-        var parts = relative.Split([Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar],
-            StringSplitOptions.RemoveEmptyEntries);
-
-        var current = root;
-        foreach (var part in parts)
-        {
-            var next = Path.Combine(current, part);
-            var target = ResolveSingleLinkChain(next, maxDepth: 16);
-            current = target;
-        }
-        return current;
-    }
-
-    private static string ResolveSingleLinkChain(string path, int maxDepth)
-    {
-        var current = path;
-        for (var i = 0; i < maxDepth; i++)
-        {
-            FileSystemInfo? info = null;
-            if (File.Exists(current))
-                info = new FileInfo(current);
-            else if (Directory.Exists(current))
-                info = new DirectoryInfo(current);
-            else
-                break;
-
-            if (info.LinkTarget is null)
-                break;
-
-            var target = info.ResolveLinkTarget(returnFinalTarget: true);
-            if (target is null)
-                break;
-
-            var next = Path.GetFullPath(target.FullName);
-            if (string.Equals(next, current, StringComparison.Ordinal))
-                break;
             current = next;
         }
-        return current;
+
+        return TrimTrailingSeparators(current);
+    }
+
+    private static void EnqueueSegments(LinkedList<string> queue, string pathPart, bool prepend)
+    {
+        var parts = pathPart.Split(
+            [Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar],
+            StringSplitOptions.RemoveEmptyEntries);
+
+        if (prepend)
+        {
+            for (var i = parts.Length - 1; i >= 0; i--)
+                queue.AddFirst(parts[i]);
+        }
+        else
+        {
+            for (var i = 0; i < parts.Length; i++)
+                queue.AddLast(parts[i]);
+        }
+    }
+
+    private static string? TryGetLinkTarget(string path)
+    {
+        try
+        {
+            var fileInfo = new FileInfo(path);
+            if (fileInfo.LinkTarget is not null)
+                return fileInfo.LinkTarget;
+        }
+        catch (IOException) { }
+        catch (UnauthorizedAccessException) { }
+        catch (ArgumentException) { }
+
+        try
+        {
+            var dirInfo = new DirectoryInfo(path);
+            if (dirInfo.LinkTarget is not null)
+                return dirInfo.LinkTarget;
+        }
+        catch (IOException) { }
+        catch (UnauthorizedAccessException) { }
+        catch (ArgumentException) { }
+
+        return null;
     }
 
     private static string TrimTrailingSeparators(string path)

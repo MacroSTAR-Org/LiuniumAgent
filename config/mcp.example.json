@@ -4,7 +4,9 @@
       "enabled": false,
       "command": "npx",
       "args": ["-y", "@modelcontextprotocol/server-filesystem", "/path/to/allowed/dir"],
-      "env": {}
+      "env": {},
+      "startup_timeout_seconds": 15,
+      "call_timeout_seconds": 30
     }
   }
 }

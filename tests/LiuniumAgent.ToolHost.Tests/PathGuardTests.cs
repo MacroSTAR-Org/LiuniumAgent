@@ -75,4 +75,111 @@ public sealed class PathGuardTests : IDisposable
         Assert.True(File.Exists(readPath));
         Assert.Throws<ToolBoundaryException>(() => guard.ResolveWritePath(secret));
     }
+
+    [Fact]
+    public void RejectsDanglingFileSymlinkEscape()
+    {
+        if (OperatingSystem.IsWindows()) return;
+
+        var outsideTarget = Path.Combine(_outside, "pwned.txt");
+        var linkPath = Path.Combine(_root, "dangling.txt");
+        File.CreateSymbolicLink(linkPath, outsideTarget);
+
+        var guard = new PathGuard(_root);
+        var writeEx = Assert.Throws<ToolBoundaryException>(() => guard.ResolveWritePath("dangling.txt"));
+        Assert.Equal("path_out_of_bounds", writeEx.Code);
+
+        var readEx = Assert.Throws<ToolBoundaryException>(() => guard.ResolveReadPath("dangling.txt"));
+        Assert.Equal("path_out_of_bounds", readEx.Code);
+        Assert.False(File.Exists(outsideTarget));
+    }
+
+    [Fact]
+    public void RejectsRelativeDanglingSymlinkEscape()
+    {
+        if (OperatingSystem.IsWindows()) return;
+
+        var sub = Path.Combine(_root, "sub");
+        Directory.CreateDirectory(sub);
+        var outsideTarget = Path.Combine(_outside, "rel-pwned.txt");
+        var relativeTarget = Path.GetRelativePath(sub, outsideTarget);
+        File.CreateSymbolicLink(Path.Combine(sub, "rel-dangling.txt"), relativeTarget);
+
+        var guard = new PathGuard(_root);
+        var ex = Assert.Throws<ToolBoundaryException>(() => guard.ResolveWritePath("sub/rel-dangling.txt"));
+        Assert.Equal("path_out_of_bounds", ex.Code);
+        Assert.False(File.Exists(outsideTarget));
+    }
+
+    [Fact]
+    public void RejectsChainedDanglingSymlinkEscape()
+    {
+        if (OperatingSystem.IsWindows()) return;
+
+        var outsideTarget = Path.Combine(_outside, "chain-pwned.txt");
+        var link2 = Path.Combine(_root, "link2.txt");
+        var link1 = Path.Combine(_root, "link1.txt");
+        File.CreateSymbolicLink(link2, outsideTarget);
+        File.CreateSymbolicLink(link1, link2);
+
+        var guard = new PathGuard(_root);
+        var ex = Assert.Throws<ToolBoundaryException>(() => guard.ResolveWritePath("link1.txt"));
+        Assert.Equal("path_out_of_bounds", ex.Code);
+    }
+
+    [Fact]
+    public void RejectsDanglingDirectorySymlinkEscape()
+    {
+        if (OperatingSystem.IsWindows()) return;
+
+        var outsideDir = Path.Combine(_outside, "missing-dir");
+        File.CreateSymbolicLink(Path.Combine(_root, "dirlink"), outsideDir);
+
+        var guard = new PathGuard(_root);
+        var ex = Assert.Throws<ToolBoundaryException>(() => guard.ResolveWritePath("dirlink/sub/pwn.txt"));
+        Assert.Equal("path_out_of_bounds", ex.Code);
+        Assert.False(Directory.Exists(outsideDir));
+    }
+
+    [Fact]
+    public void RejectsSymlinkParentTraversalEscape()
+    {
+        if (OperatingSystem.IsWindows()) return;
+
+        var outsideSub = Path.Combine(_outside, "nested");
+        Directory.CreateDirectory(outsideSub);
+        File.CreateSymbolicLink(Path.Combine(_root, "to-outside"), outsideSub);
+
+        var guard = new PathGuard(_root);
+        var ex = Assert.Throws<ToolBoundaryException>(() => guard.ResolveReadPath("to-outside/../secret.txt"));
+        Assert.Equal("path_out_of_bounds", ex.Code);
+    }
+
+    [Fact]
+    public void RejectsSymlinkLoop()
+    {
+        if (OperatingSystem.IsWindows()) return;
+
+        var loop1 = Path.Combine(_root, "loop1");
+        var loop2 = Path.Combine(_root, "loop2");
+        File.CreateSymbolicLink(loop1, loop2);
+        File.CreateSymbolicLink(loop2, loop1);
+
+        var guard = new PathGuard(_root);
+        var ex = Assert.Throws<ToolBoundaryException>(() => guard.ResolveWritePath("loop1"));
+        Assert.Equal("symlink_loop", ex.Code);
+    }
+
+    [Fact]
+    public void AllowsDanglingSymlinkTargetingInsideWorkspace()
+    {
+        if (OperatingSystem.IsWindows()) return;
+
+        var insideTarget = Path.Combine(_root, "nested", "ok.txt");
+        File.CreateSymbolicLink(Path.Combine(_root, "inside-link.txt"), insideTarget);
+
+        var guard = new PathGuard(_root);
+        var resolved = guard.ResolveWritePath("inside-link.txt");
+        Assert.Equal(PathGuard.CanonicalizePath(insideTarget), resolved);
+    }
 }

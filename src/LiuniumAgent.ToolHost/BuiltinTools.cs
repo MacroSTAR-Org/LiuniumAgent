@@ -213,14 +213,24 @@ public sealed class BuiltinTools
             foreach (var entry in subEntries)
             {
                 if (items.Count >= maxEntries) { truncated = true; return; }
+                string resolvedEntry;
+                try
+                {
+                    resolvedEntry = guard.ResolveReadPath(entry);
+                }
+                catch (ToolBoundaryException)
+                {
+                    continue;
+                }
+
                 var name = Path.GetFileName(entry);
-                var isDir = Directory.Exists(entry);
+                var isDir = Directory.Exists(resolvedEntry);
                 if (isDir && IgnoredDirs.Contains(name)) continue;
 
                 long? size = null;
-                if (!isDir)
+                if (!isDir && File.Exists(resolvedEntry))
                 {
-                    try { size = new FileInfo(entry).Length; } catch { }
+                    try { size = new FileInfo(resolvedEntry).Length; } catch { }
                 }
 
                 items.Add(new

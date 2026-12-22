@@ -52,11 +52,11 @@ public static class Program
         using var api = supervisor.CreateClient();
 
         // Auto-sync Magpie local gateway configuration if connected via magpie-agent-liunium plugin.
-        if (config.Magpie?.IsReady == true)
+        if (config.Magpie?.IsReadyFor(dataRoot) == true)
         {
             try
             {
-                var syncedId = await MagpieSync.EnsureSyncedAsync(api, config.Magpie, cts.Token).ConfigureAwait(false);
+                var syncedId = await MagpieSync.EnsureSyncedAsync(api, config.Magpie, dataRoot, cts.Token).ConfigureAwait(false);
                 if (syncedId.HasValue && command is "chat" or "run")
                 {
                     Console.WriteLine(ConsoleRenderer.Dim($"[magpie] synced gateway {config.Magpie.BaseUrl} -> model '{config.Magpie.Model}' (10 experts-* routes)"));

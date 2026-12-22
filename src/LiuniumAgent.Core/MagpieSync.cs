@@ -9,23 +9,64 @@ namespace LiuniumAgent.Core;
 /// </summary>
 public sealed class MagpieConfig
 {
+    public const string DefaultApiKeyEnvVar = "LIUNIUM_MAGPIE_API_KEY";
+
     [JsonPropertyName("enabled")]
     public bool Enabled { get; set; }
 
     [JsonPropertyName("base_url")]
     public string? BaseUrl { get; set; }
 
-    [JsonPropertyName("api_key")]
+    [JsonPropertyName("api_key_env")]
+    public string? ApiKeyEnv { get; set; }
+
+    /// <summary>
+    /// Transient in-memory API key only. Never serialized to agent.json.
+    /// Call <see cref="AgentConfig.Save"/> to persist it atomically in 0600 magpie-key instead.
+    /// </summary>
+    [JsonIgnore]
     public string? ApiKey { get; set; }
 
     [JsonPropertyName("model")]
     public string? Model { get; set; }
 
-    public bool IsReady =>
+    [JsonIgnore]
+    public bool IsConfigured =>
         Enabled
         && !string.IsNullOrWhiteSpace(BaseUrl)
-        && !string.IsNullOrWhiteSpace(ApiKey)
         && !string.IsNullOrWhiteSpace(Model);
+
+    [JsonIgnore]
+    public bool IsReady =>
+        IsConfigured && !string.IsNullOrWhiteSpace(ResolveApiKey());
+
+    public bool IsReadyFor(string dataRoot) =>
+        IsConfigured && !string.IsNullOrWhiteSpace(ResolveApiKey(dataRoot));
+
+    public string? ResolveApiKey(string? dataRoot = null)
+    {
+        if (!string.IsNullOrWhiteSpace(ApiKey))
+            return ApiKey.Trim();
+
+        if (!string.IsNullOrWhiteSpace(ApiKeyEnv))
+        {
+            var fromConfigured = Environment.GetEnvironmentVariable(ApiKeyEnv.Trim());
+            if (!string.IsNullOrWhiteSpace(fromConfigured))
+                return fromConfigured.Trim();
+        }
+
+        foreach (var envName in new[] { DefaultApiKeyEnvVar, "MAGPIE_API_KEY" })
+        {
+            var val = Environment.GetEnvironmentVariable(envName);
+            if (!string.IsNullOrWhiteSpace(val))
+                return val.Trim();
+        }
+
+        if (!string.IsNullOrWhiteSpace(dataRoot))
+            return AgentConfig.ReadMagpieApiKey(dataRoot);
+
+        return null;
+    }
 }
 
 /// <summary>
@@ -50,9 +91,16 @@ public static class MagpieSync
         "experts-docs"
     ];
 
-    public static async Task<Guid?> EnsureSyncedAsync(LiuniumApiClient api, MagpieConfig? magpie, CancellationToken ct = default)
+    public static Task<Guid?> EnsureSyncedAsync(LiuniumApiClient api, MagpieConfig? magpie, CancellationToken ct = default) =>
+        EnsureSyncedAsync(api, magpie, dataRoot: null, ct);
+
+    public static async Task<Guid?> EnsureSyncedAsync(LiuniumApiClient api, MagpieConfig? magpie, string? dataRoot, CancellationToken ct = default)
     {
-        if (magpie is null || !magpie.IsReady)
+        if (magpie is null || !magpie.IsConfigured)
+            return null;
+
+        var apiKey = magpie.ResolveApiKey(dataRoot);
+        if (string.IsNullOrWhiteSpace(apiKey))
             return null;
 
         var providers = LiuniumApiClient.ExtractArray(await api.ListProvidersAsync(ct).ConfigureAwait(false));
@@ -80,7 +128,7 @@ public static class MagpieSync
                 displayName: ProviderDisplayName,
                 baseUrl: magpie.BaseUrl!.TrimEnd('/'),
                 model: magpie.Model!.Trim(),
-                apiKey: magpie.ApiKey!,
+                apiKey: apiKey,
                 ct: ct).ConfigureAwait(false);
             providerId = created.GetProperty("id").GetGuid();
         }

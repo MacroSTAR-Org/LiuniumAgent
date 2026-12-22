@@ -43,6 +43,7 @@ public static class AgentPaths
     public static string ConfigFile(string dataRoot) => Path.Combine(dataRoot, "agent.json");
     public static string McpConfigFile(string dataRoot) => Path.Combine(dataRoot, "mcp.json");
     public static string HostTokenFile(string dataRoot) => Path.Combine(dataRoot, "host-token");
+    public static string MagpieKeyFile(string dataRoot) => Path.Combine(dataRoot, "magpie-key");
     public static string DatabaseFile(string dataRoot) => Path.Combine(dataRoot, "liunium.db");
     public static string LogsDirectory(string dataRoot) => Path.Combine(dataRoot, "logs");
 

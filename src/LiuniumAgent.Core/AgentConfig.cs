@@ -57,7 +57,32 @@ public sealed class AgentConfig
         try
         {
             var json = File.ReadAllText(path, Encoding.UTF8);
-            return JsonSerializer.Deserialize<AgentConfig>(json, JsonOptions) ?? new AgentConfig();
+            var config = JsonSerializer.Deserialize<AgentConfig>(json, JsonOptions) ?? new AgentConfig();
+
+            // Migrate legacy plaintext magpie.api_key into the 0600 secret file and scrub agent.json immediately.
+            using var doc = JsonDocument.Parse(json);
+            if (doc.RootElement.ValueKind == JsonValueKind.Object
+                && doc.RootElement.TryGetProperty("magpie", out var magpieEl)
+                && magpieEl.ValueKind == JsonValueKind.Object
+                && magpieEl.TryGetProperty("api_key", out var keyEl))
+            {
+                if (keyEl.ValueKind == JsonValueKind.String)
+                {
+                    var legacyKey = keyEl.GetString()?.Trim();
+                    if (!string.IsNullOrWhiteSpace(legacyKey))
+                    {
+                        SaveMagpieApiKey(dataRoot, legacyKey);
+                        config.Magpie ??= new MagpieConfig();
+                        if (string.IsNullOrWhiteSpace(config.Magpie.ApiKeyEnv))
+                            config.Magpie.ApiKeyEnv = MagpieConfig.DefaultApiKeyEnvVar;
+                    }
+                }
+
+                // Scrub the api_key field from agent.json even if it was empty or null.
+                config.Save(dataRoot);
+            }
+
+            return config;
         }
         catch
         {
@@ -68,22 +93,24 @@ public sealed class AgentConfig
     public void Save(string dataRoot)
     {
         Directory.CreateDirectory(dataRoot);
-        var path = AgentPaths.ConfigFile(dataRoot);
-        var json = JsonSerializer.Serialize(this, JsonOptions);
-        File.WriteAllText(path, json + Environment.NewLine, new UTF8Encoding(false));
-        if (!OperatingSystem.IsWindows())
+
+        // Persist any transient in-memory Magpie API key only into the 0600 secret file.
+        if (!string.IsNullOrWhiteSpace(Magpie?.ApiKey))
         {
-            try
-            {
-                File.SetUnixFileMode(path, UnixFileMode.UserRead | UnixFileMode.UserWrite);
-            }
-            catch { }
+            SaveMagpieApiKey(dataRoot, Magpie.ApiKey.Trim());
+            Magpie.ApiKey = null;
+            if (string.IsNullOrWhiteSpace(Magpie.ApiKeyEnv))
+                Magpie.ApiKeyEnv = MagpieConfig.DefaultApiKeyEnvVar;
         }
+
+        var path = AgentPaths.ConfigFile(dataRoot);
+        var json = JsonSerializer.Serialize(this, JsonOptions) + Environment.NewLine;
+        WriteFileAtomic0600(path, json);
     }
 
     /// <summary>
     /// Reads an existing host control token or generates a new CSPRNG 256-bit token
-    /// saved with restrictive permissions (0600 on Unix/macOS). Never printed to stdout.
+    /// saved atomically with restrictive permissions (0600 on Unix/macOS). Never printed to stdout.
     /// </summary>
     public static string EnsureHostControlToken(string dataRoot)
     {
@@ -93,25 +120,94 @@ public sealed class AgentConfig
         {
             var existing = File.ReadAllText(tokenFile, Encoding.UTF8).Trim();
             if (existing.Length >= 32)
+            {
+                EnsureRestrictivePermissions(tokenFile);
                 return existing;
+            }
         }
 
         var bytes = RandomNumberGenerator.GetBytes(32);
         var token = Convert.ToHexString(bytes).ToLowerInvariant();
-        File.WriteAllText(tokenFile, token, new UTF8Encoding(false));
-
-        if (!OperatingSystem.IsWindows())
-        {
-            try
-            {
-                File.SetUnixFileMode(tokenFile, UnixFileMode.UserRead | UnixFileMode.UserWrite);
-            }
-            catch
-            {
-                // Best effort on filesystems that do not support POSIX mode bits.
-            }
-        }
-
+        WriteFileAtomic0600(tokenFile, token);
         return token;
+    }
+
+    public static string? ReadMagpieApiKey(string dataRoot)
+    {
+        var keyFile = AgentPaths.MagpieKeyFile(dataRoot);
+        if (!File.Exists(keyFile))
+            return null;
+
+        try
+        {
+            var val = File.ReadAllText(keyFile, Encoding.UTF8).Trim();
+            return string.IsNullOrWhiteSpace(val) ? null : val;
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    public static void SaveMagpieApiKey(string dataRoot, string apiKey)
+    {
+        if (string.IsNullOrWhiteSpace(apiKey))
+            throw new ArgumentException("API key must not be empty.", nameof(apiKey));
+
+        Directory.CreateDirectory(dataRoot);
+        WriteFileAtomic0600(AgentPaths.MagpieKeyFile(dataRoot), apiKey.Trim());
+    }
+
+    private static void WriteFileAtomic0600(string targetPath, string content)
+    {
+        var dir = Path.GetDirectoryName(targetPath);
+        if (!string.IsNullOrEmpty(dir))
+            Directory.CreateDirectory(dir);
+
+        var tempPath = $"{targetPath}.{Guid.NewGuid():N}.tmp";
+        var bytes = new UTF8Encoding(false).GetBytes(content);
+        try
+        {
+            if (OperatingSystem.IsWindows())
+            {
+                using var fs = new FileStream(tempPath, FileMode.CreateNew, FileAccess.Write, FileShare.None);
+                fs.Write(bytes);
+                fs.Flush(flushToDisk: true);
+            }
+            else
+            {
+                var options = new FileStreamOptions
+                {
+                    Mode = FileMode.CreateNew,
+                    Access = FileAccess.Write,
+                    Share = FileShare.None,
+                    UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite
+                };
+                using var fs = new FileStream(tempPath, options);
+                fs.Write(bytes);
+                fs.Flush(flushToDisk: true);
+            }
+
+            File.Move(tempPath, targetPath, overwrite: true);
+            EnsureRestrictivePermissions(targetPath);
+        }
+        catch
+        {
+            try { File.Delete(tempPath); } catch { }
+            throw;
+        }
+    }
+
+    private static void EnsureRestrictivePermissions(string path)
+    {
+        if (OperatingSystem.IsWindows()) return;
+        try
+        {
+            File.SetUnixFileMode(path, UnixFileMode.UserRead | UnixFileMode.UserWrite);
+        }
+        catch
+        {
+            // Best effort on filesystems that do not support POSIX mode bits.
+        }
     }
 }

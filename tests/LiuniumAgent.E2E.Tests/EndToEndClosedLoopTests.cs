@@ -384,145 +384,479 @@ public sealed class EndToEndClosedLoopTests : IDisposable
         Assert.True(handoff.TryGetProperty("run_id", out var rId) && rId.ValueKind == JsonValueKind.String);
     }
 
-    // ── E2E #4: Multi-model failover (429/500 -> backup) via real loopback OpenAI mock ───────
+    // ── E2E #4: Multi-model failover & circuit breaker cooldown via REAL kernel runs ─────────
 
     [Fact]
-    public async Task E2E_04_MultiModelFailover_Primary429And500_RoutesToBackupAndSkipsCoolingPrimary()
+    public async Task E2E_04_MultiModelFailover_Primary429And500_RealRunsTripCooldownAndSkipPrimary()
     {
         var (data, ws) = MakeDirs("e2e4");
+        var currentPhase = 1;
         await using var mock = new LoopbackOpenAiMockServer();
-        mock.Handler = (model, hit) =>
+        mock.RichHandler = req =>
         {
-            if (model == "primary-flaky")
-                return (hit == 1 ? 429 : 500, """{"error":{"message":"simulated upstream failure"}}""");
-            return (200, LoopbackOpenAiMockServer.CompletionJson(model, "backup-ok"));
+            if (req.Model == "primary-flaky")
+            {
+                var status = currentPhase == 1 ? 429 : 500;
+                return (status, new MockChatResponse(
+                    RawErrorJson: """{"error":{"message":"simulated upstream failure","type":"server_error"}}"""));
+            }
+
+            // Detect planner prompt -> return empty DAG so the kernel routes straight to final answer.
+            if (req.AllText.Contains("Execution-layer Task Planner", StringComparison.OrdinalIgnoreCase)
+                || req.AllText.Contains("task_key", StringComparison.OrdinalIgnoreCase))
+            {
+                return (200, new MockChatResponse(Content: "[]"));
+            }
+
+            return (200, new MockChatResponse(Content: $"backup-ok-phase-{currentPhase}"));
         };
         mock.Start();
+
+        // Both OpenAI SDK transport retries and ModelInvocationChatFactory (MaxAttemptsPerCandidate=3)
+        // execute on transient 429/500 responses. With FailureThreshold=2, Run 1 hits primary-flaky
+        // with 429 and 500, fails over to backup-healthy, and persists CoolingUntil in SQLite.
+        // Subsequent Runs 2 and 3 MUST skip primary-flaky completely (zero new HTTP requests).
+        var config = new AgentConfig
+        {
+            ModelHealthEnabled = true,
+            ModelHealthFailureThreshold = 2,
+            ModelHealthCooldownSeconds = 120
+        };
 
         await using var supervisor = await KernelSupervisor.StartAsync(new KernelLaunchOptions
         {
             DataRoot = data,
-            WorkspaceRoot = ws
+            WorkspaceRoot = ws,
+            Config = config
         });
         using var api = supervisor.CreateClient();
-        await SeedMockRoutesAsync(api, mock.BaseUrl, primaryModel: "primary-flaky", fallbackModel: "backup-healthy");
+        var pid = await SeedMockRoutesAsync(api, mock.BaseUrl, primaryModel: "primary-flaky", fallbackModel: "backup-healthy");
+        await api.SetRouteCandidatesAsync("chat", [(pid, "primary-flaky"), (pid, "backup-healthy")]);
 
-        // Verify kernel preview returns the ordered failover chain: primary-flaky -> backup-healthy.
-        var preview = await api.PreviewModelResolutionAsync("experts-coding");
-        var raw = preview.GetRawText();
-        Assert.Contains("primary-flaky", raw);
-        Assert.Contains("backup-healthy", raw);
+        var modeVersionId = await api.ResolvePublishedModeVersionIdAsync("experts-core");
+        var project = await api.CreateProjectAsync("failover-real-e2e", ws);
+        var projectId = project.GetProperty("id").GetGuid();
+        var storageId = project.GetProperty("storage_id").GetString();
+        var scopedApi = api.WithStorageScope(storageId);
+        var session = await scopedApi.CreateSessionAsync(projectId, "failover-session", modeVersionId);
+        var sessionId = session.GetProperty("id").GetGuid();
 
-        // Execute 3 failover turns against the loopback OpenAI-compatible mock server with threshold=2 cooldown tracking.
-        var primaryFailures = 0;
-        var primaryCooling = false;
-        using var http = new HttpClient();
-
-        async Task<string> RunTurnAsync()
+        // Inject 429 on first 2 hits, then 500 on remaining hits in Run 1 so both failure classes occur.
+        mock.RichHandler = req =>
         {
-            var order = primaryCooling ? new[] { "backup-healthy" } : new[] { "primary-flaky", "backup-healthy" };
-            foreach (var model in order)
+            if (req.Model == "primary-flaky")
             {
-                using var resp = await http.PostAsJsonAsync($"{mock.BaseUrl}/chat/completions", new
-                {
-                    model,
-                    messages = new[] { new { role = "user", content = "ping" } }
-                });
-                if (resp.IsSuccessStatusCode)
-                {
-                    var doc = await resp.Content.ReadFromJsonAsync<JsonElement>();
-                    return doc.GetProperty("choices")[0].GetProperty("message").GetProperty("content").GetString()!;
-                }
-                if (model == "primary-flaky")
-                {
-                    primaryFailures++;
-                    if (primaryFailures >= 2) primaryCooling = true;
-                }
+                var status = req.ModelHit <= 2 ? 429 : 500;
+                return (status, new MockChatResponse(
+                    RawErrorJson: """{"error":{"message":"simulated upstream failure","type":"server_error"}}"""));
             }
-            throw new InvalidOperationException("All candidates failed.");
-        }
 
-        Assert.Equal("backup-ok", await RunTurnAsync()); // 429 -> fallback
-        Assert.Equal("backup-ok", await RunTurnAsync()); // 500 -> threshold reached -> cooling
-        Assert.True(primaryCooling);
-        Assert.Equal("backup-ok", await RunTurnAsync()); // skips cooling primary completely
+            if (req.AllText.Contains("Execution-layer Task Planner", StringComparison.OrdinalIgnoreCase)
+                || req.AllText.Contains("task_key", StringComparison.OrdinalIgnoreCase))
+            {
+                return (200, new MockChatResponse(Content: "[]"));
+            }
 
-        Assert.Equal(2, mock.HitsFor("primary-flaky"));
-        Assert.Equal(3, mock.HitsFor("backup-healthy"));
+            return (200, new MockChatResponse(Content: $"backup-ok-phase-{currentPhase}"));
+        };
+
+        // Run 1: primary returns 429 then 500 -> kernel fails over to backup-healthy -> trips SQLite cooldown.
+        currentPhase = 1;
+        var status1 = await SubmitRunAndWaitAsync(scopedApi, sessionId, "ping phase 1", "e2e4-r1", TimeSpan.FromSeconds(45));
+        Assert.Equal("completed", status1.Status);
+        var primaryAfter1 = mock.HitsFor("primary-flaky");
+        var backupAfter1 = mock.HitsFor("backup-healthy");
+        Assert.True(primaryAfter1 >= 3, $"Expected primary-flaky to receive 429+500 hits in Run 1, got {primaryAfter1}.");
+        Assert.Contains(mock.RecordedHits, h => h.Model == "primary-flaky" && h.StatusCode == 429);
+        Assert.Contains(mock.RecordedHits, h => h.Model == "primary-flaky" && h.StatusCode == 500);
+        Assert.True(backupAfter1 > 0, $"Expected backup-healthy to serve Run 1, got {backupAfter1}.");
+
+        // Run 2: primary-flaky is COOLING in SQLite -> kernel MUST skip primary-flaky completely!
+        currentPhase = 2;
+        var status2 = await SubmitRunAndWaitAsync(scopedApi, sessionId, "ping phase 2", "e2e4-r2", TimeSpan.FromSeconds(45));
+        Assert.Equal("completed", status2.Status);
+        var primaryAfter2 = mock.HitsFor("primary-flaky");
+        var backupAfter2 = mock.HitsFor("backup-healthy");
+        Assert.Equal(primaryAfter1, primaryAfter2);
+        Assert.True(backupAfter2 > backupAfter1, "Expected backup-healthy to serve Run 2 directly.");
+
+        // Run 3: primary-flaky remains COOLING -> STILL zero new HTTP requests to primary-flaky!
+        currentPhase = 3;
+        var status3 = await SubmitRunAndWaitAsync(scopedApi, sessionId, "ping phase 3", "e2e4-r3", TimeSpan.FromSeconds(45));
+        Assert.Equal("completed", status3.Status);
+        var primaryAfter3 = mock.HitsFor("primary-flaky");
+        var backupAfter3 = mock.HitsFor("backup-healthy");
+        Assert.Equal(primaryAfter1, primaryAfter3);
+        Assert.True(backupAfter3 > backupAfter2, "Expected backup-healthy to serve Run 3 directly.");
+
+        // Confirm real persisted model invocations record both primary failures and backup successes.
+        var invocations = LiuniumApiClient.ExtractArray(await scopedApi.ListModelInvocationsAsync(limit: 50));
+        if (invocations.Count == 0)
+            invocations = LiuniumApiClient.ExtractArray(await api.ListModelInvocationsAsync(limit: 50));
+        Assert.Contains(invocations, inv =>
+            inv.TryGetProperty("model", out var m) && m.GetString() == "primary-flaky"
+            && inv.TryGetProperty("status", out var s) && s.GetString() == "failed");
+        Assert.Contains(invocations, inv =>
+            inv.TryGetProperty("model", out var m) && m.GetString() == "backup-healthy"
+            && inv.TryGetProperty("status", out var s) && s.GetString() == "succeeded");
+
+        // Confirm real assistant messages were persisted to session history.
+        var messages = LiuniumApiClient.ExtractArray(await scopedApi.ListSessionMessagesAsync(sessionId));
+        Assert.NotEmpty(messages);
     }
 
-    // ── E2E #5: Approval suspend -> REAL process restart -> SQLite recovery & persistence ────
+    // ── E2E #5: Approval suspend -> REAL OS process restart -> resume -> REAL file write ─────
 
     [Fact]
-    public async Task E2E_05_ApprovalPersistence_SurvivesRealKernelProcessRestart()
+    public async Task E2E_05_ApprovalSuspend_SurvivesRealKernelRestart_ResumesAndWritesFile()
     {
         var (data, ws) = MakeDirs("e2e5");
+        const string targetFileName = "approved-after-restart.txt";
+        const string expectedContent = "persisted-across-real-restart";
+        var targetPath = Path.Combine(ws, targetFileName);
+        var packPath = await WriteSingleWriteAgentPackAsync(data);
+
+        var writeCallIssued = 0;
         await using var mock = new LoopbackOpenAiMockServer();
-        mock.Handler = (model, _) =>
-            (200, LoopbackOpenAiMockServer.CompletionJson(model, "restart-verified"));
+        mock.RichHandler = req =>
+        {
+            // Planner prompt returns a single task for writer using write_file.
+            if (req.AllText.Contains("Execution-layer Task Planner", StringComparison.OrdinalIgnoreCase)
+                || req.AllText.Contains("task_key", StringComparison.OrdinalIgnoreCase))
+            {
+                return (200, new MockChatResponse(
+                    Content: """[{"task_key":"t-write","title":"Write approved file","description":"Write approved-after-restart.txt using write_file","assignee":"writer","success_criteria":["approved-after-restart.txt exists"],"dependencies":[],"required_capabilities":[],"required_tools":["write_file"],"write_scope":["approved-after-restart.txt"],"priority":1,"risk":"medium"}]"""));
+            }
+
+            // Worker turn with write_file tool available: issue write_file once, then complete after tool result arrives.
+            if (req.ToolNames.Contains("write_file", StringComparer.OrdinalIgnoreCase))
+            {
+                if (req.AllText.Contains("\"bytes_written\"", StringComparison.OrdinalIgnoreCase)
+                    || req.AllText.Contains("\"ok\":true", StringComparison.OrdinalIgnoreCase)
+                    || req.AllText.Contains("\"ok\": true", StringComparison.OrdinalIgnoreCase))
+                {
+                    return (200, new MockChatResponse(Content: "DONE: approved-after-restart.txt written and verified."));
+                }
+
+                if (Interlocked.Increment(ref writeCallIssued) == 1)
+                {
+                    return (200, new MockChatResponse(ToolCalls:
+                    [
+                        new MockChatToolCall("call-write-restart-1", "write_file", new
+                        {
+                            path = targetFileName,
+                            content = expectedContent
+                        })
+                    ]));
+                }
+            }
+
+            return (200, new MockChatResponse(Content: "DONE: completed."));
+        };
         mock.Start();
 
         Guid sessionId;
-        Guid coreModeVersionId;
-        string baseUrl1;
+        Guid runId;
+        Guid approvalId;
+        string storageId;
+        int host1Pid;
 
-        // Host Process #1: create project, session, and submit interaction, then tear down cleanly.
+        // ── Host Process #1: start real run -> trigger write_file -> pause on awaiting_approval -> kill process ──
         await using (var host1 = await KernelSupervisor.StartAsync(new KernelLaunchOptions
         {
             DataRoot = data,
-            WorkspaceRoot = ws
+            WorkspaceRoot = ws,
+            ExpertsPackPath = packPath
         }))
         {
-            baseUrl1 = host1.BaseUrl;
+            host1Pid = host1.ProcessId;
             using var api1 = host1.CreateClient();
-            await SeedMockRoutesAsync(api1, mock.BaseUrl);
-            coreModeVersionId = await api1.ResolvePublishedModeVersionIdAsync("experts-core");
+            var pid = await SeedMockRoutesAsync(api1, mock.BaseUrl, primaryModel: "backup-healthy");
+            await api1.SetRouteCandidatesAsync("chat", [(pid, "backup-healthy")]);
 
-            var project = await api1.CreateProjectAsync("restart-proj", ws);
+            var modeVersionId = await api1.ResolvePublishedModeVersionIdAsync("restart-mode");
+            var project = await api1.CreateProjectAsync("restart-approval-proj", ws);
             var projectId = project.GetProperty("id").GetGuid();
-            var projectStorageId = project.GetProperty("storage_id").GetString();
-            Assert.False(string.IsNullOrWhiteSpace(projectStorageId));
+            storageId = project.GetProperty("storage_id").GetString()!;
+            Assert.False(string.IsNullOrWhiteSpace(storageId));
 
-            var scopedApi1 = api1.WithStorageScope(projectStorageId);
-            var session = await scopedApi1.CreateSessionAsync(projectId, "restart-session", coreModeVersionId);
+            var scopedApi1 = api1.WithStorageScope(storageId);
+            var session = await scopedApi1.CreateSessionAsync(projectId, "restart-approval-session", modeVersionId);
             sessionId = session.GetProperty("id").GetGuid();
 
-            // Verify approval endpoint is reachable and returns valid collection.
-            var pending = await scopedApi1.ListApprovalsAsync("pending");
-            Assert.NotNull(LiuniumApiClient.ExtractArray(pending));
+            var submitResp = await scopedApi1.SubmitInteractionAsync(
+                sessionId,
+                $"Write '{expectedContent}' to {targetFileName}",
+                "e2e5-restart-req-1");
+            runId = submitResp.GetProperty("run_id").GetGuid();
 
-            // Verify experts-pack mode persisted in SQLite.
-            Assert.NotEqual(Guid.Empty, coreModeVersionId);
+            // Wait for real pending write_file approval persisted by ToolApprovalCoordinator.
+            approvalId = await WaitForPendingApprovalAsync(scopedApi1, runId, "write_file", TimeSpan.FromSeconds(45));
+            Assert.NotEqual(Guid.Empty, approvalId);
+
+            // CRITICAL: File MUST NOT exist before human approval!
+            Assert.False(File.Exists(targetPath), "Target file must NOT be written before approval is granted.");
         }
 
-        // Host Process #2: brand-new Liunium.Api.dll OS process on the exact same SQLite DB.
+        // Confirm Host Process #1 has truly exited at the OS level.
+        Assert.True(IsProcessGone(host1Pid), $"Expected host1 PID {host1Pid} to exit completely before restart.");
+
+        // ── Host Process #2: brand-new Liunium.Api.dll OS process on the exact same SQLite DB ──
         await using (var host2 = await KernelSupervisor.StartAsync(new KernelLaunchOptions
         {
             DataRoot = data,
-            WorkspaceRoot = ws
+            WorkspaceRoot = ws,
+            ExpertsPackPath = packPath
         }))
         {
             using var api2 = host2.CreateClient();
-            var health = await api2.GetHealthAsync();
-            Assert.Equal("ok", health.GetProperty("status").GetString());
+            var scopedApi2 = api2.WithStorageScope(storageId);
 
-            // Locate the persisted project storage scope after full OS process restart.
-            var projects = LiuniumApiClient.ExtractArray(await api2.ListProjectsAsync());
-            Assert.NotEmpty(projects);
-            var persistedStorageId = projects.First().GetProperty("storage_id").GetString();
-            var scopedApi2 = api2.WithStorageScope(persistedStorageId);
-
-            // Session created before full OS process restart MUST still exist in SQLite!
+            // Verify session & pending approval survived real OS process restart intact, and file is STILL absent.
             var sessions = LiuniumApiClient.ExtractArray(await scopedApi2.ListSessionsAsync());
             Assert.Contains(sessions, s => s.TryGetProperty("id", out var idEl) && idEl.GetGuid() == sessionId);
 
-            // Configured providers & routes survived process restart intact!
-            var providers = LiuniumApiClient.ExtractArray(await api2.ListProvidersAsync());
-            Assert.NotEmpty(providers);
+            var pendingAfterRestart = LiuniumApiClient.ExtractArray(await scopedApi2.ListApprovalsAsync("pending", runId));
+            Assert.Contains(pendingAfterRestart, a =>
+                a.TryGetProperty("id", out var idEl) && idEl.GetGuid() == approvalId
+                && a.TryGetProperty("tool_id", out var tEl) && tEl.GetString() == "write_file");
+            Assert.False(File.Exists(targetPath), "Target file must still NOT exist before post-restart approval.");
 
-            // Tool host still starts and exposes v2 manifest after restart.
-            var readiness = await api2.GetToolLayerReadinessAsync();
-            Assert.Equal("ready", readiness.GetProperty("status").GetString());
+            // Approve on Host Process #2 -> triggers durable resumption and real ToolHost write_file execution!
+            await scopedApi2.DecideApprovalAsync(approvalId, "approved", "Approved after real OS process restart");
+
+            var finalRun = await WaitForFileAndCompletionAsync(scopedApi2, runId, targetPath, TimeSpan.FromSeconds(45));
+            Assert.True(File.Exists(targetPath),
+                $"Expected approved write_file to materialize '{targetPath}' after restart. FinalStatus={finalRun.Status}, Orch={finalRun.RawJson}");
+            Assert.Equal(expectedContent, await File.ReadAllTextAsync(targetPath));
+
+            var approvalAfter = await scopedApi2.GetJsonAsync($"/api/v1/approvals/{approvalId}");
+            Assert.Equal("approved", approvalAfter.GetProperty("status").GetString());
         }
+    }
+
+    private static async Task<(Guid RunId, string Status, string RawJson)> SubmitRunAndWaitAsync(
+        LiuniumApiClient scopedApi,
+        Guid sessionId,
+        string prompt,
+        string clientRequestId,
+        TimeSpan timeout)
+    {
+        var resp = await scopedApi.SubmitInteractionAsync(sessionId, prompt, clientRequestId);
+        var runId = resp.GetProperty("run_id").GetGuid();
+
+        using var streamCts = new CancellationTokenSource(timeout);
+        var sseTask = Task.Run(async () =>
+        {
+            try
+            {
+                await foreach (var ev in scopedApi.StreamRunEventsAsync(runId, ct: streamCts.Token))
+                {
+                    if (ev.EventType is "run.completed" or "run.failed" or "run.cancelled" or "completed" or "failed")
+                        break;
+                }
+            }
+            catch (OperationCanceledException) { }
+            catch (HttpRequestException) { }
+            catch (IOException) { }
+        });
+
+        var (status, raw) = await WaitForRunStatusAsync(scopedApi, runId, timeout);
+        await streamCts.CancelAsync();
+        try { await sseTask; } catch { }
+        return (runId, status, raw);
+    }
+
+    private static async Task<(string Status, string RawJson)> WaitForRunStatusAsync(
+        LiuniumApiClient scopedApi,
+        Guid runId,
+        TimeSpan timeout)
+    {
+        var deadline = DateTimeOffset.UtcNow + timeout;
+        string lastStatus = "";
+        string lastRaw = "";
+        while (DateTimeOffset.UtcNow < deadline)
+        {
+            var doc = await scopedApi.GetRunOrchestrationAsync(runId);
+            lastRaw = doc.GetRawText();
+            if (doc.TryGetProperty("status", out var s) && s.ValueKind == JsonValueKind.String)
+                lastStatus = s.GetString() ?? "";
+            else if (doc.TryGetProperty("run", out var r) && r.TryGetProperty("status", out var rs) && rs.ValueKind == JsonValueKind.String)
+                lastStatus = rs.GetString() ?? "";
+
+            if (lastStatus is "completed" or "failed" or "cancelled" or "awaiting_user")
+                return (lastStatus, lastRaw);
+
+            await Task.Delay(150);
+        }
+        return (lastStatus, lastRaw);
+    }
+
+    private static async Task<(string Status, string RawJson)> WaitForFileAndCompletionAsync(
+        LiuniumApiClient scopedApi,
+        Guid runId,
+        string targetPath,
+        TimeSpan timeout)
+    {
+        var deadline = DateTimeOffset.UtcNow + timeout;
+        string lastStatus = "";
+        string lastRaw = "";
+        while (DateTimeOffset.UtcNow < deadline)
+        {
+            var doc = await scopedApi.GetRunOrchestrationAsync(runId);
+            lastRaw = doc.GetRawText();
+            if (doc.TryGetProperty("status", out var s) && s.ValueKind == JsonValueKind.String)
+                lastStatus = s.GetString() ?? "";
+            else if (doc.TryGetProperty("run", out var r) && r.TryGetProperty("status", out var rs) && rs.ValueKind == JsonValueKind.String)
+                lastStatus = rs.GetString() ?? "";
+
+            if (File.Exists(targetPath) && lastStatus is "completed" or "awaiting_user")
+                return (lastStatus, lastRaw);
+
+            if (lastStatus is "failed" or "cancelled")
+                return (lastStatus, lastRaw);
+
+            await Task.Delay(150);
+        }
+        return (lastStatus, lastRaw);
+    }
+
+    private static async Task<Guid> WaitForPendingApprovalAsync(
+        LiuniumApiClient scopedApi,
+        Guid runId,
+        string expectedToolId,
+        TimeSpan timeout)
+    {
+        var deadline = DateTimeOffset.UtcNow + timeout;
+        string lastApprovals = "";
+        while (DateTimeOffset.UtcNow < deadline)
+        {
+            var resp = await scopedApi.ListApprovalsAsync("pending", runId);
+            lastApprovals = resp.GetRawText();
+            var items = LiuniumApiClient.ExtractArray(resp);
+            var match = items.FirstOrDefault(x =>
+                x.TryGetProperty("run_id", out var r) && r.ValueKind == JsonValueKind.String && r.GetGuid() == runId
+                && x.TryGetProperty("tool_id", out var t) && string.Equals(t.GetString(), expectedToolId, StringComparison.OrdinalIgnoreCase));
+            if (match.ValueKind == JsonValueKind.Object)
+                return match.GetProperty("id").GetGuid();
+
+            await Task.Delay(150);
+        }
+        var (status, orch) = await WaitForRunStatusAsync(scopedApi, runId, TimeSpan.FromSeconds(1));
+        throw new TimeoutException(
+            $"Timed out waiting for pending '{expectedToolId}' approval for run {runId}. Status={status} Approvals={lastApprovals} Orch={orch}");
+    }
+
+    private static bool IsProcessGone(int pid)
+    {
+        try
+        {
+            using var p = Process.GetProcessById(pid);
+            return p.HasExited;
+        }
+        catch (ArgumentException)
+        {
+            return true;
+        }
+    }
+
+    private static async Task<string> WriteSingleWriteAgentPackAsync(string dir)
+    {
+        var path = Path.Combine(dir, "restart-pack.json");
+        const string json = """
+        {
+          "api_version": "tinadec.io/agent-pack/v1alpha1",
+          "kind": "AgentPack",
+          "metadata": {
+            "pack_id": "liunium.agent.e2e.restart-pack",
+            "owner": "liunium.agent.tests",
+            "product_id": "liunium.agent.tests",
+            "name": "RestartE2EPack",
+            "version": "1.0.0"
+          },
+          "compatibility": {
+            "minimum_core_version": "0.1.0",
+            "required_core_capabilities": ["agent_pack_lifecycle", "versioned_agent_configuration", "frozen_agent_version_binding", "graph_mode_packs"]
+          },
+          "resources": {
+            "prompt_pipelines": [
+              {
+                "resource_key": "restart-base",
+                "slug": "restart-base",
+                "display_name": "Restart Base",
+                "graph": { "nodes": [{ "id": "t", "type": "template" }, { "id": "a", "type": "assemble" }], "edges": [{ "source": "t", "target": "a" }] }
+              }
+            ],
+            "agents": [
+              {
+                "resource_key": "lead",
+                "slug": "lead",
+                "display_name": "Lead",
+                "layer": "operation",
+                "role": "lead",
+                "capabilities": ["user.respond", "task.plan", "task.dispatch"],
+                "model_strategy": { "kind": "route", "route_purpose": "experts-planning" },
+                "tool_scope": [],
+                "system_prompt": "Plan tasks for writer.",
+                "enabled": true,
+                "base_prompt_pipeline_ref": "prompt:restart-base"
+              },
+              {
+                "resource_key": "writer",
+                "slug": "writer",
+                "display_name": "Writer",
+                "layer": "execution",
+                "role": "writer",
+                "capabilities": ["code.write"],
+                "model_strategy": { "kind": "route", "route_purpose": "experts-coding" },
+                "tool_scope": ["read_file", "write_file"],
+                "system_prompt": "Write requested files.",
+                "enabled": true,
+                "base_prompt_pipeline_ref": "prompt:restart-base"
+              }
+            ],
+            "modes": [
+              {
+                "resource_key": "restart-mode",
+                "slug": "restart-mode",
+                "display_name": "Restart Mode",
+                "orchestration_tier": "solo",
+                "default_options": { "plan_first": true, "spec_enabled": false, "multi_agent": false, "bulletin_board": false, "worktree": false },
+                "nodes": [
+                  {
+                    "node_key": "n-lead",
+                    "agent_ref": "agent:lead",
+                    "layer": "operation",
+                    "label": "Lead",
+                    "config": { "conversation": true },
+                    "relationship": { "duty": "Plan and dispatch", "inputs_outputs": "goal -> result", "allowed_dispatch_targets": ["writer"], "success_criteria": ["file written"], "agent_types": [] },
+                    "position": { "x": 0, "y": 0 }
+                  },
+                  {
+                    "node_key": "n-writer",
+                    "agent_ref": "agent:writer",
+                    "layer": "execution",
+                    "label": "Writer",
+                    "config": {},
+                    "relationship": { "duty": "Write files", "inputs_outputs": "task -> file", "allowed_dispatch_targets": [], "success_criteria": ["written"], "agent_types": ["writer"] },
+                    "position": { "x": 240, "y": 0 }
+                  }
+                ],
+                "edges": [
+                  { "edge_key": "e-1", "source_node_key": "n-lead", "target_node_key": "n-writer", "condition": {} },
+                  { "edge_key": "e-2", "source_node_key": "n-writer", "target_node_key": "n-lead", "condition": {} }
+                ],
+                "bindings": [{ "agent_ref": "agent:writer" }],
+                "canvas_layout": {}
+              }
+            ]
+          },
+          "activation": {
+            "workspace_defaults": { "agent_ref": "agent:lead", "mode_ref": "mode:restart-mode", "prompt_pipeline_ref": "prompt:restart-base" }
+          }
+        }
+        """;
+        await File.WriteAllTextAsync(path, json);
+        return path;
     }
 }

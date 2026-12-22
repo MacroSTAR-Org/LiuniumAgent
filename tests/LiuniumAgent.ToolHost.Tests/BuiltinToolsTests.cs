@@ -86,4 +86,39 @@ public sealed class BuiltinToolsTests : IDisposable
         Assert.False(timedOut.IsSuccess);
         Assert.StartsWith("timeout:", timedOut.Error);
     }
+
+    [Fact]
+    public async Task WriteFile_RefusesDanglingSymlinkEscapeAndDoesNotCreateOutsideFile()
+    {
+        if (OperatingSystem.IsWindows()) return;
+
+        var outsideDir = Path.Combine(Path.GetTempPath(), $"liunium-agent-bt-out-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(outsideDir);
+        try
+        {
+            var outsideFile = Path.Combine(outsideDir, "escaped.txt");
+            var outsideMissingDir = Path.Combine(outsideDir, "new-dir");
+            File.CreateSymbolicLink(Path.Combine(_root, "bad-file-link.txt"), outsideFile);
+            File.CreateSymbolicLink(Path.Combine(_root, "bad-dir-link"), outsideMissingDir);
+
+            var r1 = await _tools.ExecuteAsync(Req("write_file", new { path = "bad-file-link.txt", content = "pwn" }), CancellationToken.None);
+            Assert.False(r1.IsSuccess);
+            Assert.StartsWith("path_out_of_bounds:", r1.Error);
+            Assert.False(File.Exists(outsideFile));
+
+            var r2 = await _tools.ExecuteAsync(Req("write_file", new { path = "bad-dir-link/sub/pwn.txt", content = "pwn" }), CancellationToken.None);
+            Assert.False(r2.IsSuccess);
+            Assert.StartsWith("path_out_of_bounds:", r2.Error);
+            Assert.False(Directory.Exists(outsideMissingDir));
+
+            var listResp = await _tools.ExecuteAsync(Req("list_dir", new { path = "." }), CancellationToken.None);
+            Assert.True(listResp.IsSuccess, listResp.Error);
+            var entries = listResp.Result!.Value.GetProperty("entries").EnumerateArray().ToList();
+            Assert.DoesNotContain(entries, e => e.GetProperty("name").GetString() is "bad-file-link.txt" or "bad-dir-link");
+        }
+        finally
+        {
+            try { Directory.Delete(outsideDir, true); } catch { }
+        }
+    }
 }
