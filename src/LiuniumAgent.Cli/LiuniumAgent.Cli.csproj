@@ -8,5 +8,6 @@
   <ItemGroup>
     <ProjectReference Include="..\LiuniumAgent.Core\LiuniumAgent.Core.csproj" />
     <ProjectReference Include="..\LiuniumAgent.ToolHost\LiuniumAgent.ToolHost.csproj" />
+    <ProjectReference Include="..\LiuniumAgent.Gateway\LiuniumAgent.Gateway.csproj" />
   </ItemGroup>
 </Project>

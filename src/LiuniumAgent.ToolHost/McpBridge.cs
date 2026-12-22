@@ -452,7 +452,10 @@ public sealed class McpBridge : IAsyncDisposable
             try
             {
                 if (!_process.HasExited)
+                {
                     _process.Kill(entireProcessTree: true);
+                    _process.WaitForExit(1500);
+                }
             }
             catch { }
         }

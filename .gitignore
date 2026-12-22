@@ -9,7 +9,9 @@ obj/
 *.log
 .liunium-agent/
 host-token
+magpie-key
 config/agent.local.json
 config/mcp.local.json
 artifacts/
 TestResults/
+node_modules/

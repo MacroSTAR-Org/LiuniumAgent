@@ -1,0 +1,9 @@
+{
+  "name": "liunium-agent-clients",
+  "private": true,
+  "workspaces": ["sdk", "tui"],
+  "scripts": {
+    "test": "bun run --cwd sdk test && bun run --cwd tui test",
+    "typecheck": "bun run --cwd sdk typecheck && bun run --cwd tui typecheck"
+  }
+}

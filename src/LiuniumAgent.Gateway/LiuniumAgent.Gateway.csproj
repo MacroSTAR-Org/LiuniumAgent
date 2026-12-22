@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <AssemblyName>LiuniumAgent.Gateway</AssemblyName>
+    <RootNamespace>LiuniumAgent.Gateway</RootNamespace>
+    <Description>Local loopback client gateway providing kernel SSE proxy, read-only PathGuard-enforced FS tree/search, VCS diffs, and real OS PTY WebSockets.</Description>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\LiuniumAgent.Core\LiuniumAgent.Core.csproj" />
+    <ProjectReference Include="..\LiuniumAgent.ToolHost\LiuniumAgent.ToolHost.csproj" />
+  </ItemGroup>
+</Project>
