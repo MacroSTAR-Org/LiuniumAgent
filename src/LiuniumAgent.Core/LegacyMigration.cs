@@ -1,3 +1,5 @@
+using System.Globalization;
+using System.Text.Encodings.Web;
 using System.Text.Json;
 
 namespace LiuniumAgent.Core;
@@ -90,9 +92,11 @@ public static class LegacyMigration
         var preview = await api.PreviewAgentPackAsync(envelope, ct).ConfigureAwait(false);
         var packId = preview.GetProperty("pack_id").GetString() ?? "liunium.coding.pack";
         var previewId = preview.GetProperty("preview_id").GetString() ?? string.Empty;
-        var revision = preview.TryGetProperty("expected_revision", out var revEl) && revEl.ValueKind == JsonValueKind.Number
+        var revision = preview.TryGetProperty("revision", out var revEl) && revEl.ValueKind == JsonValueKind.Number
             ? revEl.GetInt64()
-            : (long?)null;
+            : preview.TryGetProperty("expected_revision", out var expEl) && expEl.ValueKind == JsonValueKind.Number
+                ? expEl.GetInt64()
+                : (long?)null;
 
         await api.ApplyAgentPackAsync(packId, previewId, envelope, revision, ct).ConfigureAwait(false);
         await api.AdoptAgentPackDefaultsAsync(packId, ct).ConfigureAwait(false);
@@ -100,7 +104,17 @@ public static class LegacyMigration
         return new MigrationResult(true, string.Join("; ", reasons), AgentConfig.DefaultCodingMode);
     }
 
-    private static readonly JsonSerializerOptions PackJsonOptions = new(JsonSerializerDefaults.Web);
+    private static readonly JsonSerializerOptions PackJsonOptions = new(JsonSerializerDefaults.Web)
+    {
+        Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping
+    };
+
+    private static readonly JsonWriterOptions CanonicalWriterOptions = new()
+    {
+        Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
+        Indented = false,
+        SkipValidation = false
+    };
 
     public static object CreatePackEnvelope(JsonElement manifest)
     {
@@ -123,7 +137,7 @@ public static class LegacyMigration
     private static byte[] CanonicalizeJson(JsonElement value)
     {
         using var stream = new MemoryStream();
-        using (var writer = new Utf8JsonWriter(stream, new JsonWriterOptions { Indented = false, SkipValidation = false }))
+        using (var writer = new Utf8JsonWriter(stream, CanonicalWriterOptions))
             WriteCanonical(writer, value);
         return stream.ToArray();
     }
@@ -151,7 +165,7 @@ public static class LegacyMigration
                 writer.WriteStringValue(value.GetString());
                 break;
             case JsonValueKind.Number:
-                writer.WriteRawValue(value.GetRawText(), skipInputValidation: true);
+                writer.WriteRawValue(FormatCanonicalNumber(value), skipInputValidation: true);
                 break;
             case JsonValueKind.True:
                 writer.WriteBooleanValue(true);
@@ -163,6 +177,44 @@ public static class LegacyMigration
                 writer.WriteNullValue();
                 break;
         }
+    }
+
+    private static string FormatCanonicalNumber(JsonElement value)
+    {
+        if (value.TryGetInt64(out var integer) && Math.Abs((double)integer) <= 9007199254740991d)
+            return integer.ToString(CultureInfo.InvariantCulture);
+        var number = value.GetDouble();
+        if (!double.IsFinite(number))
+            throw new InvalidOperationException("Manifest numbers must be finite IEEE-754 values.");
+        if (number == 0d) return "0";
+        var negative = number < 0;
+        var raw = Math.Abs(number).ToString("R", CultureInfo.InvariantCulture).ToUpperInvariant();
+        var exponentIndex = raw.IndexOf('E');
+        var exponent = exponentIndex >= 0 ? int.Parse(raw[(exponentIndex + 1)..], CultureInfo.InvariantCulture) : 0;
+        var mantissa = exponentIndex >= 0 ? raw[..exponentIndex] : raw;
+        var dotIndex = mantissa.IndexOf('.');
+        var fractionalDigits = dotIndex >= 0 ? mantissa.Length - dotIndex - 1 : 0;
+        var significant = mantissa.Replace(".", string.Empty, StringComparison.Ordinal).TrimStart('0');
+        var trailingZeros = significant.Length - significant.TrimEnd('0').Length;
+        var digits = significant.TrimEnd('0');
+        if (digits.Length == 0) return "0";
+        var scientificExponent = exponent - fractionalDigits + trailingZeros + digits.Length - 1;
+        string formatted;
+        if (scientificExponent >= -6 && scientificExponent < 21)
+        {
+            var decimalPosition = scientificExponent + 1;
+            formatted = decimalPosition <= 0
+                ? "0." + new string('0', -decimalPosition) + digits
+                : decimalPosition >= digits.Length
+                    ? digits + new string('0', decimalPosition - digits.Length)
+                    : digits[..decimalPosition] + "." + digits[decimalPosition..];
+        }
+        else
+        {
+            var coefficient = digits.Length == 1 ? digits : digits[0] + "." + digits[1..];
+            formatted = coefficient + "e" + (scientificExponent >= 0 ? "+" : string.Empty) + scientificExponent.ToString(CultureInfo.InvariantCulture);
+        }
+        return negative ? "-" + formatted : formatted;
     }
 
     /// <summary>

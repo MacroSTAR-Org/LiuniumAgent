@@ -121,7 +121,7 @@ public sealed class LiuniumApiClient : IDisposable
     public LiuniumApiClient WithStorageScope(string? storageId) =>
         new(_baseUrl, _hostToken, _http, storageId);
 
-    private HttpRequestMessage CreateRequest(HttpMethod method, string path, object? body = null, string? ifMatch = null, string? storageId = null)
+    private HttpRequestMessage CreateRequest(HttpMethod method, string path, object? body = null, string? ifMatch = null, string? storageId = null, string? idempotencyKey = null)
     {
         var req = new HttpRequestMessage(method, $"{_baseUrl}{path}");
         if (!string.IsNullOrEmpty(_hostToken))
@@ -131,6 +131,8 @@ public sealed class LiuniumApiClient : IDisposable
             req.Headers.TryAddWithoutValidation(StorageScopeHeader, scope);
         if (!string.IsNullOrEmpty(ifMatch))
             req.Headers.TryAddWithoutValidation("If-Match", ifMatch);
+        if (!string.IsNullOrEmpty(idempotencyKey))
+            req.Headers.TryAddWithoutValidation("Idempotency-Key", idempotencyKey);
         if (body is not null)
             req.Content = JsonContent.Create(body);
         return req;
@@ -150,9 +152,9 @@ public sealed class LiuniumApiClient : IDisposable
         return await ReadJsonOrThrowAsync(resp, ct).ConfigureAwait(false);
     }
 
-    public async Task<JsonElement> PutJsonAsync(string path, object? body = null, string? ifMatch = null, CancellationToken ct = default)
+    public async Task<JsonElement> PutJsonAsync(string path, object? body = null, string? ifMatch = null, CancellationToken ct = default, string? idempotencyKey = null)
     {
-        using var req = CreateRequest(HttpMethod.Put, path, body, ifMatch);
+        using var req = CreateRequest(HttpMethod.Put, path, body, ifMatch, idempotencyKey: idempotencyKey);
         using var resp = await _http.SendAsync(req, ct).ConfigureAwait(false);
         return await ReadJsonOrThrowAsync(resp, ct).ConfigureAwait(false);
     }
@@ -329,12 +331,12 @@ public sealed class LiuniumApiClient : IDisposable
     public Task<JsonElement> PreviewAgentPackAsync(object envelope, CancellationToken ct = default) =>
         PostJsonAsync("/api/v1/agent-packs/install-preview", envelope, ct);
 
-    public Task<JsonElement> ApplyAgentPackAsync(string packId, string previewId, object envelope, long? expectedRevision = null, CancellationToken ct = default) =>
+    public Task<JsonElement> ApplyAgentPackAsync(string packId, string previewId, object envelope, long? expectedRevision = null, CancellationToken ct = default, string? idempotencyKey = null) =>
         PutJsonAsync($"/api/v1/agent-packs/{Uri.EscapeDataString(packId)}", new
         {
             preview_id = previewId,
             envelope
-        }, ifMatch: expectedRevision?.ToString(), ct: ct);
+        }, ifMatch: expectedRevision?.ToString(), ct: ct, idempotencyKey: idempotencyKey ?? $"pack-apply-{packId}-{previewId}");
 
     public Task<JsonElement> AdoptAgentPackDefaultsAsync(string packId, CancellationToken ct = default) =>
         PostJsonAsync($"/api/v1/agent-packs/{Uri.EscapeDataString(packId)}/adopt-defaults", new { }, ct);

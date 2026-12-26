@@ -488,14 +488,15 @@ public sealed class EndToEndClosedLoopTests : IDisposable
         Assert.Contains(mock.RecordedHits, h => h.Model == "primary-flaky" && h.StatusCode == 500);
         Assert.True(backupAfter1 > 0, $"Expected backup-healthy to serve Run 1, got {backupAfter1}.");
 
-        // Verify GET /api/v1/model-health exposes cooling state, failure count, remaining TTL, and recent_failovers.
-        var healthSnap = await api.GetModelHealthAsync();
+        // Verify GET /api/v1/model-health (in the project storage scope where ModelInvocations live) exposes cooling state, failure count, remaining TTL, and recent_failovers.
+        var healthSnap = await scopedApi.GetModelHealthAsync();
         Assert.True(healthSnap.GetProperty("enabled").GetBoolean());
         var coolingItem = healthSnap.GetProperty("items").EnumerateArray().FirstOrDefault(i =>
             i.TryGetProperty("model", out var m) && m.GetString() == "primary-flaky");
         Assert.Equal(JsonValueKind.Object, coolingItem.ValueKind);
         Assert.True(coolingItem.GetProperty("is_cooling").GetBoolean());
-        Assert.True(coolingItem.GetProperty("consecutive_failures").GetInt32() >= 2);
+        // ModelHealthRegistry resets ConsecutiveFailures to 0 when opening the cooldown window (threshold=2); an in-flight failure in the same batch may advance it to 1.
+        Assert.InRange(coolingItem.GetProperty("consecutive_failures").GetInt32(), 0, 1);
         Assert.True(coolingItem.GetProperty("remaining_cooldown_seconds").GetInt32() > 0);
         Assert.NotEmpty(healthSnap.GetProperty("recent_failovers").EnumerateArray().ToArray());
 
@@ -978,11 +979,12 @@ public sealed class EndToEndClosedLoopTests : IDisposable
         Assert.True(primaryAfterRun1 > primaryBeforeRun1, "Expected Primary openai-chat to be attempted in Run 1.");
         Assert.True(anthAfterRun1 > anthBeforeRun1, "Expected Backup anthropic-messages to serve Run 1.");
 
-        // Check live ModelHealthRegistry snapshot: Primary is cooling with remaining TTL + recent failover event.
-        var health = await api.GetModelHealthAsync();
+        // Check live ModelHealthRegistry snapshot (in the project storage scope where ModelInvocations live): Primary is cooling with remaining TTL + recent failover event.
+        var health = await scopedApi.GetModelHealthAsync();
         var primaryHealth = health.GetProperty("items").EnumerateArray().First(i => i.GetProperty("model").GetString() == "gpt-4o-primary");
         Assert.True(primaryHealth.GetProperty("is_cooling").GetBoolean());
-        Assert.True(primaryHealth.GetProperty("consecutive_failures").GetInt32() >= 2);
+        // ModelHealthRegistry resets ConsecutiveFailures to 0 when opening the cooldown window (threshold=2); an in-flight failure in the same batch may advance it to 1.
+        Assert.InRange(primaryHealth.GetProperty("consecutive_failures").GetInt32(), 0, 1);
         Assert.True(primaryHealth.GetProperty("remaining_cooldown_seconds").GetInt32() > 0);
         Assert.False(string.IsNullOrWhiteSpace(primaryHealth.GetProperty("last_category").GetString()));
         Assert.NotEmpty(health.GetProperty("recent_failovers").EnumerateArray().ToArray());
