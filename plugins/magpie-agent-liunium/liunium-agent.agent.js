@@ -12,18 +12,20 @@ export const agent = {
   model: "magpie.model",
   ua: ["LiuniumAgent", "Liunium"],
   effort: true,
-  notice: "LiuniumAgent syncs magpie.base_url / magpie.model into the frozen Liunium kernel's 10 experts-* routes automatically on startup. The gateway key is stored in 0600 ~/.config/liunium-agent/magpie-key (never in agent.json).",
+  notice: "LiuniumAgent syncs magpie.base_url / magpie.model (and optional magpie.models failover list) into the Liunium kernel automatically on startup. The gateway key is stored in 0600 ~/.config/liunium-agent/magpie-key (never in agent.json).",
   settings: [
     {
       key: "mode",
-      label: "Default expert roster mode",
-      labels: { zh: "默认专家班底模式" },
+      label: "Default coding mode",
+      labels: { zh: "默认编码模式" },
       type: "choice",
       options: [
-        { value: "experts-core", label: "experts-core (5 roles)" },
-        { value: "experts-full", label: "experts-full (10 roles)" }
+        { value: "solo", label: "solo (coding agent)" },
+        { value: "team", label: "team (multi-agent)" },
+        { value: "plan", label: "plan (architect)" },
+        { value: "review", label: "review (reviewer)" }
       ],
-      default: "experts-core",
+      default: "solo",
       path: "default_mode"
     }
   ]

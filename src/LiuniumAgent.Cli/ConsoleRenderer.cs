@@ -38,7 +38,7 @@ public static class ConsoleRenderer
         Console.WriteLine(Bold("Commands:"));
         Console.WriteLine($"  {Cyan("/help")}                       Show this help");
         Console.WriteLine($"  {Cyan("/status")}                     Show kernel health, tool readiness & sandbox status");
-        Console.WriteLine($"  {Cyan("/mode [experts-core|experts-full]")}  Show or switch active expert mode");
+        Console.WriteLine($"  {Cyan("/mode [solo|team|plan|review]")}  Show or switch active coding mode");
         Console.WriteLine($"  {Cyan("/workspace <path>")}           Switch active workspace project");
         Console.WriteLine($"  {Cyan("/sessions")}                   List sessions and replay last messages");
         Console.WriteLine($"  {Cyan("/wish <goal>")}                Run TinaChat wish-planning -> intent brief check");

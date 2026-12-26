@@ -42,6 +42,13 @@ public sealed class MagpieConfig
     [JsonPropertyName("model")]
     public string? Model { get; set; }
 
+    /// <summary>
+    /// Optional ordered list of additional Magpie models (exposed in the provider catalog
+    /// and appended as failover candidates after <see cref="Model"/>).
+    /// </summary>
+    [JsonPropertyName("models")]
+    public List<string>? Models { get; set; }
+
     [JsonIgnore]
     public bool IsConfigured =>
         Enabled
@@ -114,6 +121,16 @@ public static class MagpieSync
         var protocol = string.IsNullOrWhiteSpace(magpie.Protocol) ? "openai-chat" : magpie.Protocol.Trim();
         var baseUrl = magpie.BaseUrl!.TrimEnd('/');
         var model = magpie.Model!.Trim();
+        var modelList = new List<string> { model };
+        if (magpie.Models is { Count: > 0 })
+        {
+            foreach (var extra in magpie.Models)
+            {
+                var trimmed = extra?.Trim();
+                if (!string.IsNullOrEmpty(trimmed) && !modelList.Contains(trimmed, StringComparer.Ordinal))
+                    modelList.Add(trimmed);
+            }
+        }
 
         var providers = LiuniumApiClient.ExtractArray(await api.ListProvidersAsync(ct).ConfigureAwait(false));
         JsonElement existing = default;
@@ -136,6 +153,7 @@ public static class MagpieSync
             ConnectionKind = "api-key",
             BaseUrl = baseUrl,
             Model = model,
+            Models = modelList,
             ApiKey = apiKey,
             Headers = magpie.Headers,
             TimeoutSeconds = magpie.TimeoutSeconds,
@@ -150,9 +168,14 @@ public static class MagpieSync
             var currentUrl = existing.TryGetProperty("base_url", out var uEl) ? uEl.GetString() : null;
             var currentModel = existing.TryGetProperty("model", out var mEl) ? mEl.GetString() : null;
             var currentProto = existing.TryGetProperty("protocol", out var pEl) ? pEl.GetString() : null;
+            var currentModels = existing.TryGetProperty("models", out var msEl) && msEl.ValueKind == JsonValueKind.Array
+                ? msEl.EnumerateArray().Where(x => x.ValueKind == JsonValueKind.String).Select(x => x.GetString()!).ToList()
+                : [];
+            var modelsChanged = !currentModels.SequenceEqual(modelList, StringComparer.Ordinal);
             if (!string.Equals(currentUrl, baseUrl, StringComparison.OrdinalIgnoreCase)
                 || !string.Equals(currentModel, model, StringComparison.Ordinal)
-                || !string.Equals(currentProto, protocol, StringComparison.OrdinalIgnoreCase))
+                || !string.Equals(currentProto, protocol, StringComparison.OrdinalIgnoreCase)
+                || modelsChanged)
             {
                 await api.UpdateProviderAsync(providerId, writeReq, rev, ct: ct).ConfigureAwait(false);
             }
@@ -163,9 +186,10 @@ public static class MagpieSync
             providerId = created.GetProperty("id").GetGuid();
         }
 
+        var candidates = modelList.Select(m => (providerId, m)).ToArray();
         foreach (var purpose in DefaultRoutePurposes)
         {
-            await api.SetRouteCandidatesAsync(purpose, [(providerId, model)], ct).ConfigureAwait(false);
+            await api.SetRouteCandidatesAsync(purpose, candidates, ct).ConfigureAwait(false);
         }
 
         return providerId;

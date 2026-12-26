@@ -106,6 +106,15 @@ public sealed class KernelSupervisor : IAsyncDisposable
         };
         psi.ArgumentList.Add(kernelDll);
 
+        // Ensure framework-dependent apphosts spawned by the kernel (e.g. LiuniumAgent.ToolHost)
+        // can locate user-local .NET installs such as ~/.dotnet even when DOTNET_ROOT is unset.
+        if (string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("DOTNET_ROOT")))
+        {
+            var dotnetDir = ResolveDotnetRoot(dotnetHost);
+            if (!string.IsNullOrWhiteSpace(dotnetDir))
+                psi.Environment["DOTNET_ROOT"] = dotnetDir;
+        }
+
         psi.Environment["ASPNETCORE_URLS"] = baseUrl;
         psi.Environment["ASPNETCORE_ENVIRONMENT"] = "Production";
         psi.Environment["TINADEC_HOST_CONTROL_TOKEN"] = hostToken;
@@ -232,6 +241,25 @@ public sealed class KernelSupervisor : IAsyncDisposable
         if (File.Exists(userDotnet)) return userDotnet;
 
         return "dotnet";
+    }
+
+    private static string? ResolveDotnetRoot(string dotnetHost)
+    {
+        try
+        {
+            if (Path.IsPathRooted(dotnetHost) && File.Exists(dotnetHost))
+            {
+                var info = new FileInfo(dotnetHost);
+                var target = info.ResolveLinkTarget(returnFinalTarget: true);
+                var dir = Path.GetDirectoryName(target?.FullName ?? info.FullName);
+                if (!string.IsNullOrWhiteSpace(dir) && Directory.Exists(Path.Combine(dir, "shared")))
+                    return dir;
+            }
+        }
+        catch { }
+
+        var fallback = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".dotnet");
+        return Directory.Exists(Path.Combine(fallback, "shared")) ? fallback : null;
     }
 
     public async ValueTask DisposeAsync()
