@@ -1,66 +1,55 @@
-import { For, Show, createMemo } from "solid-js";
+import { Show, createMemo } from "solid-js";
 import { useStore } from "../context/store";
-import { theme } from "../theme";
+import { useTheme } from "../context/theme";
 import { PatchDiff } from "./PatchDiff";
+import { truncateEnd } from "../util/layout";
 
-/**
- * Center-pane preview drawer for inspecting workspace files or Split/Unified Git diffs.
- */
-export function DiffDrawer(props: { focused?: boolean; width?: number }) {
+export interface DiffDrawerProps {
+  width: number;
+  height: number;
+  focused: boolean;
+}
+
+export function DiffDrawer(props: DiffDrawerProps) {
   const store = useStore();
-  const drawer = () => store.state.drawer;
-  const lines = createMemo(() => drawer().content.split("\n"));
+  const { tokens } = useTheme();
+  const innerW = createMemo(() => Math.max(28, props.width - 4));
+  const bodyRows = createMemo(() => Math.max(4, props.height - 4));
 
   return (
-    <Show when={drawer().open}>
-      <box
-        flexDirection="column"
-        width="100%"
-        flexGrow={1}
-        border={true}
-        borderColor={props.focused ? theme.borderFocused : theme.border}
-        backgroundColor={theme.bg}
-      >
-        <box flexDirection="row" justifyContent="space-between" backgroundColor={theme.raised} paddingLeft={1} paddingRight={1}>
-          <text fg={theme.accent}>
-            <b>{drawer().mode === "diff" ? `DIFF  ${drawer().path}` : `FILE  ${drawer().path}`}</b>
-            <Show when={drawer().mode === "diff"}>
-              <span style={{ fg: theme.green }}>{`  +${drawer().additions}`}</span>
-              <span style={{ fg: theme.red }}>{` -${drawer().deletions}`}</span>
-            </Show>
-          </text>
-          <text fg={theme.textDim}>{"[v] split/unified  [Esc] close"}</text>
-        </box>
-
-        <scrollbox flexGrow={1}>
-          <Show
-            when={drawer().mode === "diff"}
-            fallback={
-              <box flexDirection="column" paddingLeft={1} paddingRight={1}>
-                <For each={lines().slice(0, 200)}>
-                  {(line, idx) => (
-                    <text fg={theme.text}>
-                      <span style={{ fg: theme.diffLineNum }}>{`${String(idx() + 1).padStart(4, " ")} │ `}</span>
-                      {line}
-                    </text>
-                  )}
-                </For>
-                <Show when={lines().length > 200}>
-                  <text fg={theme.textDim}>{`… ${lines().length - 200} more lines`}</text>
-                </Show>
-              </box>
-            }
-          >
-            <PatchDiff
-              diff={drawer().diff}
-              view={store.state.diffPreference}
-              width={(props.width ?? 100) - 4}
-              maxRows={120}
-              path={drawer().path}
-            />
-          </Show>
-        </scrollbox>
+    <box
+      flexDirection="column"
+      width={props.width}
+      height={props.height}
+      backgroundColor={tokens().bgPanel}
+      border
+      borderColor={props.focused ? tokens().borderActive : tokens().border}
+      paddingLeft={1}
+      paddingRight={1}
+    >
+      <box flexDirection="row" justifyContent="space-between" width="100%">
+        <text fg={tokens().accent}>{truncateEnd(`Diff Drawer: ${store.state.drawer.path || "(workspace)"}`, innerW() - 12)}</text>
+        <text fg={tokens().fgMuted}>[v] · [Esc]</text>
       </box>
-    </Show>
+      <Show
+        when={store.state.drawer.mode === "diff" || Boolean(store.state.drawer.diff)}
+        fallback={
+          <box flexDirection="column" flexGrow={1}>
+            {(store.state.drawer.content || "(empty file)").split(/\r?\n/).slice(0, bodyRows()).map((line, i) => (
+              <text fg={tokens().fg}>{truncateEnd(`${String(i + 1).padStart(3, " ")} ${line}`, innerW())}</text>
+            ))}
+          </box>
+        }
+      >
+        <PatchDiff
+          diff={store.state.drawer.diff}
+          path={store.state.drawer.path}
+          view={store.state.diffPreference}
+          width={innerW()}
+          maxRows={bodyRows()}
+          scrollOffset={store.state.drawer.scrollOffset}
+        />
+      </Show>
+    </box>
   );
 }

@@ -2,23 +2,38 @@ import { createContext, useContext, type JSX } from "solid-js";
 import { createStore } from "solid-js/store";
 import {
   LiuniumClient,
+  type AgentTemplate,
   type ApprovalRequest,
   type ExpertInstance,
   type FileTreeNode,
+  type HarnessCandidate,
+  type McpServer,
+  type ModelCatalogEntry,
+  type ModelHealthSnapshot,
   type ModelInvocation,
   type ModelProvider,
   type ModelRoute,
+  type ModelRouteCandidate,
+  type ProviderProbeResult,
+  type ProviderWriteInput,
   type PtySessionInfo,
+  type ReadinessReceipt,
+  type ReasoningVariant,
   type SessionInfo,
+  type SkillResource,
   type SseEvent,
+  type SymbolSearchMatch,
+  type TaskNodeRecord,
   type TeamPlanStep,
+  type ToolExecutionRecord,
   type ToolLayerReadiness,
-  type VcsFileChange,
   type VcsStatusResponse,
 } from "@liunium/client";
 import { FrecencyTracker, PromptStash, extractFileMentions } from "../prompt/mentions";
 import { countDiffStats, type DiffViewMode } from "../util/diff";
 import { TerminalEmulator } from "../util/terminal-emulator";
+import type { DrawerKind } from "../util/layout";
+import type { ComposerTabId } from "../routes/session/composer/tabs";
 
 export type TimelineItemKind =
   | "user"
@@ -43,6 +58,12 @@ export interface TimelineItem {
   writeScope?: string;
   status?: string;
   diff?: string;
+  model?: string;
+  protocol?: string;
+  failoverFrom?: string;
+  durationMs?: number;
+  tokens?: number;
+  costUsd?: number;
   meta?: Record<string, unknown>;
 }
 
@@ -73,26 +94,69 @@ export interface ModelHealthHint {
   lastCategory?: string;
 }
 
-export type DialogKind = null | "palette" | "models" | "provider-add" | "sessions" | "mode" | "wish" | "help";
+export interface FindState {
+  open: boolean;
+  query: string;
+  matchIndex: number;
+}
+
+export type DialogKind =
+  | null
+  | "palette"
+  | "models"
+  | "provider-add"
+  | "route-chain"
+  | "variant"
+  | "agent"
+  | "sessions"
+  | "session-rename"
+  | "session-delete"
+  | "session-fork"
+  | "timeline-anchors"
+  | "message-actions"
+  | "diff-changes"
+  | "mcp"
+  | "skill"
+  | "status"
+  | "error-details"
+  | "theme"
+  | "mode"
+  | "wish"
+  | "help";
 
 export interface AppState {
   workspace: string;
   mode: string;
+  activeAgentSlug: string;
+  selectedVariant: ReasoningVariant;
   projectId: string | null;
   storageId: string | null;
   sessionId: string | null;
+  sessionTitle: string;
   activeRunId: string | null;
   lastEventSeq: number;
   runStatus: "idle" | "running" | "awaiting_approval" | "completed" | "failed" | "cancelled";
   connection: "connected" | "reconnecting" | "offline";
+  readiness: ReadinessReceipt | null;
   toolReadiness: ToolLayerReadiness | null;
-  mcpServers: Array<Record<string, unknown>>;
-  availableModes: Array<{ slug: string; display_name?: string }>;
+  mcpServers: McpServer[];
+  skills: SkillResource[];
+  availableModes: Array<{ slug: string; display_name?: string; description?: string }>;
+  availableAgents: AgentTemplate[];
   sessions: SessionInfo[];
   providers: ModelProvider[];
   routes: ModelRoute[];
+  modelCatalog: ModelCatalogEntry[];
+  modelHealthSnapshot: ModelHealthSnapshot | null;
   modelHealth: ModelHealthHint[];
+  probeResults: Record<string, ProviderProbeResult>;
+  harnessCandidates: HarnessCandidate[];
+  usageInputTokens: number;
+  usageOutputTokens: number;
+  estimatedCostUsd: number;
   timeline: TimelineItem[];
+  toolExecutions: ToolExecutionRecord[];
+  taskNodes: TaskNodeRecord[];
   experts: ExpertInstance[];
   selectedExpertHandle: string | null;
   teamPlan: TeamPlanStep[];
@@ -100,11 +164,13 @@ export interface AppState {
   selectedApprovalIdx: number;
   approvalPreviews: Record<string, { diff: string; additions: number; deletions: number }>;
   fileTree: FileTreeNode[];
+  symbolCache: SymbolSearchMatch[];
   fileTreeTab: "files" | "changes";
   fileTreeFilter: string;
   selectedFileIdx: number;
   vcs: VcsStatusResponse;
   drawer: DrawerState;
+  activeDrawer: DrawerKind;
   diffPreference: "auto" | DiffViewMode;
   showFileTree: boolean;
   showSidebar: boolean;
@@ -112,8 +178,14 @@ export interface AppState {
   terminalHeight: number;
   terminals: TerminalTabState[];
   activeTerminalId: string | null;
+  composerTab: ComposerTabId;
   composerAttachments: string[];
   activeDialog: DialogKind;
+  editingProviderId: string | null;
+  selectedMessageId: string | null;
+  activeAnchorId: string | null;
+  find: FindState;
+  lastError: { title: string; message: string; category?: string; timestamp: string } | null;
   statusBanner: string | null;
 }
 
@@ -126,18 +198,41 @@ export interface AppStoreController {
   refreshWorkspace: () => Promise<void>;
   refreshApprovals: () => Promise<void>;
   refreshModels: () => Promise<void>;
+  refreshModelHealth: () => Promise<void>;
+  resetModelHealth: (target?: { provider_instance_id?: string; model?: string }) => Promise<void>;
+  probeProvider: (providerId: string, model?: string) => Promise<ProviderProbeResult | null>;
+  discoverHarnesses: () => Promise<HarnessCandidate[]>;
+  connectHarness: (input: { driver: string; binary_path?: string; protocol: string; display_name?: string; model?: string }) => Promise<void>;
+  saveRouteCandidates: (purpose: string, candidates: ModelRouteCandidate[]) => Promise<void>;
   refreshSessions: () => Promise<void>;
+  refreshSkillsAndMcp: () => Promise<void>;
+  toggleSkill: (skillId: string, enabled: boolean) => Promise<void>;
+  toggleMcp: (serverId: string, enabled: boolean) => Promise<void>;
+  testMcp: (serverId: string) => Promise<void>;
+  searchSymbols: (query: string) => Promise<SymbolSearchMatch[]>;
   switchMode: (slug: string) => Promise<void>;
+  setActiveAgentSlug: (slug: string) => void;
+  setVariant: (variant: ReasoningVariant) => void;
   selectSession: (sessionId: string) => Promise<void>;
+  newSession: () => void;
+  renameSession: (sessionId: string, title: string) => Promise<void>;
+  trashSession: (sessionId: string) => Promise<void>;
+  forkSession: (messageId?: string) => Promise<void>;
   sendPrompt: (text: string) => Promise<void>;
   cancelActiveRun: () => Promise<void>;
+  retryActiveRun: () => Promise<void>;
+  steerTeammate: (handle: string, message: string) => Promise<void>;
+  pauseTeammate: (handle: string) => Promise<void>;
+  resumeTeammate: (handle: string) => Promise<void>;
   decideApproval: (approvalId: string, decision: "approved" | "denied", reason?: string) => Promise<void>;
   setSelectedApprovalIdx: (idx: number) => void;
   openFilePreview: (relPath: string, asDiff?: boolean) => Promise<void>;
   closeDrawer: () => void;
+  setActiveDrawer: (kind: DrawerKind) => void;
   toggleDiffView: () => void;
   setFileTreeTab: (tab: "files" | "changes") => void;
   setFileTreeFilter: (query: string) => void;
+  setSelectedFileIdx: (idx: number) => void;
   selectExpert: (handle: string | null) => void;
   createTerminal: () => Promise<void>;
   selectTerminal: (id: string) => void;
@@ -145,35 +240,71 @@ export interface AppStoreController {
   resizeActiveTerminal: (cols: number, rows: number) => void;
   closeTerminal: (id: string) => Promise<void>;
   attachTerminalSnippet: (maxLines?: number) => void;
+  setComposerTab: (tab: ComposerTabId) => void;
   addAttachment: (label: string) => void;
   removeAttachment: (index: number) => void;
   setDialog: (dialog: DialogKind) => void;
-  togglePane: (pane: "filetree" | "sidebar" | "terminal") => void;
-  addProvider: (input: { display_name: string; base_url: string; model: string; api_key: string; bindAll: boolean }) => Promise<void>;
+  setEditingProviderId: (id: string | null) => void;
+  setSelectedMessageId: (id: string | null) => void;
+  setActiveAnchorId: (id: string | null) => void;
+  setFindState: (patch: Partial<FindState>) => void;
+  setStatusBanner: (msg: string | null) => void;
+  togglePane: (pane: "filetree" | "sidebar" | "terminal" | "diff") => void;
+  addProvider: (input: {
+    display_name: string;
+    driver?: string;
+    protocol?: string;
+    base_url: string;
+    model: string;
+    models?: string[];
+    api_key?: string;
+    headers?: Record<string, string>;
+    timeout_seconds?: number;
+    default_variant?: ReasoningVariant;
+    bindAll: boolean;
+  }) => Promise<void>;
+  updateProvider: (providerId: string, input: Partial<ProviderWriteInput>) => Promise<void>;
+  deleteProvider: (providerId: string) => Promise<void>;
   startWishFlow: (goal: string) => Promise<void>;
   applySseEvent: (ev: SseEvent) => void;
   dispose: () => void;
 }
 
-export function createInitialState(workspace: string, mode: string): AppState {
+export function createInitialState(workspace: string, mode = "solo"): AppState {
+  const safeMode = mode === "experts-core" || mode === "experts-full" ? "solo" : mode;
   return {
     workspace,
-    mode,
+    mode: safeMode,
+    activeAgentSlug: safeMode === "solo" ? "coder" : safeMode,
+    selectedVariant: "medium",
     projectId: null,
     storageId: null,
     sessionId: null,
+    sessionTitle: "New Session",
     activeRunId: null,
     lastEventSeq: 0,
     runStatus: "idle",
     connection: "connected",
+    readiness: null,
     toolReadiness: null,
     mcpServers: [],
+    skills: [],
     availableModes: [],
+    availableAgents: [],
     sessions: [],
     providers: [],
     routes: [],
+    modelCatalog: [],
+    modelHealthSnapshot: null,
     modelHealth: [],
+    probeResults: {},
+    harnessCandidates: [],
+    usageInputTokens: 0,
+    usageOutputTokens: 0,
+    estimatedCostUsd: 0,
     timeline: [],
+    toolExecutions: [],
+    taskNodes: [],
     experts: [],
     selectedExpertHandle: null,
     teamPlan: [],
@@ -181,20 +312,28 @@ export function createInitialState(workspace: string, mode: string): AppState {
     selectedApprovalIdx: 0,
     approvalPreviews: {},
     fileTree: [],
+    symbolCache: [],
     fileTreeTab: "files",
     fileTreeFilter: "",
     selectedFileIdx: 0,
     vcs: { is_git_repo: false, branch: null, ahead: 0, behind: 0, changes: [] },
     drawer: { open: false, mode: "file", path: "", language: "text", content: "", diff: "", additions: 0, deletions: 0, scrollOffset: 0 },
+    activeDrawer: null,
     diffPreference: "auto",
     showFileTree: true,
     showSidebar: true,
     showTerminal: false,
-    terminalHeight: 12,
+    terminalHeight: 10,
     terminals: [],
     activeTerminalId: null,
+    composerTab: "prompt",
     composerAttachments: [],
     activeDialog: null,
+    editingProviderId: null,
+    selectedMessageId: null,
+    activeAnchorId: null,
+    find: { open: false, query: "", matchIndex: 0 },
+    lastError: null,
     statusBanner: null,
   };
 }
@@ -217,6 +356,7 @@ function pickStr(obj: Record<string, unknown> | null, ...keys: string[]): string
   return undefined;
 }
 
+/** Kept strictly for backward test compatibility; live UI reads real GET /api/v1/model-health. */
 export function deriveModelHealth(invocations: ModelInvocation[]): ModelHealthHint[] {
   const byModel = new Map<string, { fails: number; ok: number; lastStatus: string; lastCat?: string }>();
   for (const inv of invocations) {
@@ -240,7 +380,16 @@ export function deriveModelHealth(invocations: ModelInvocation[]): ModelHealthHi
   }));
 }
 
-export function createAppStore(client: LiuniumClient, workspace: string, initialMode: string): AppStoreController {
+function snapshotToHints(snapshot: ModelHealthSnapshot | null): ModelHealthHint[] {
+  if (!snapshot?.entries) return [];
+  return snapshot.entries.map((e) => ({
+    model: e.model,
+    status: e.is_cooling || e.status === "cooling" ? "cooling" : e.status === "degraded" ? "failed" : "healthy",
+    lastCategory: e.last_category ?? undefined,
+  }));
+}
+
+export function createAppStore(client: LiuniumClient, workspace: string, initialMode = "solo"): AppStoreController {
   const [state, setState] = createStore<AppState>(createInitialState(workspace, initialMode));
   const frecency = new FrecencyTracker();
   const stash = new PromptStash();
@@ -248,6 +397,7 @@ export function createAppStore(client: LiuniumClient, workspace: string, initial
   const ptyEmulators = new Map<string, TerminalEmulator>();
   let streamAbort: AbortController | null = null;
   let pollTimer: ReturnType<typeof setInterval> | null = null;
+  let lastPromptSent = "";
 
   const scopedClient = () => (state.storageId ? client.withStorageScope(state.storageId) : client);
 
@@ -265,9 +415,7 @@ export function createAppStore(client: LiuniumClient, workspace: string, initial
   const upsertExpert = (patch: Partial<ExpertInstance> & { handle: string }) => {
     setState("experts", (list) => {
       const idx = list.findIndex((e) => (e.handle ?? e.agent_slug) === patch.handle);
-      if (idx < 0) {
-        return [...list, { status: "running", generation_depth: 1, ...patch }];
-      }
+      if (idx < 0) return [...list, { status: "running", generation_depth: 1, ...patch }];
       const next = [...list];
       next[idx] = { ...next[idx], ...patch };
       return next;
@@ -285,10 +433,17 @@ export function createAppStore(client: LiuniumClient, workspace: string, initial
     const type = ev.event;
     const payload = tryParseJson(ev.data);
 
+    if (payload && typeof payload.input_tokens === "number") {
+      setState("usageInputTokens", (v) => v + (payload.input_tokens as number));
+    }
+    if (payload && typeof payload.output_tokens === "number") {
+      setState("usageOutputTokens", (v) => v + (payload.output_tokens as number));
+    }
+
     if (type.includes("delta")) {
       const text = pickStr(payload, "text", "delta", "content");
       if (!text) return;
-      const author = pickStr(payload, "handle", "agent_slug") ?? "assistant";
+      const author = pickStr(payload, "handle", "agent_slug") ?? state.activeAgentSlug ?? "coder";
       setState("timeline", (list) => {
         const last = list[list.length - 1];
         if (last && last.kind === "assistant" && last.author === author && last.status === "streaming") {
@@ -305,6 +460,8 @@ export function createAppStore(client: LiuniumClient, workspace: string, initial
             author,
             text,
             status: "streaming",
+            model: pickStr(payload, "model"),
+            protocol: pickStr(payload, "protocol"),
           },
         ];
       });
@@ -313,18 +470,29 @@ export function createAppStore(client: LiuniumClient, workspace: string, initial
 
     if (type.includes("reasoning")) {
       const text = pickStr(payload, "text", "summary");
-      if (text) pushTimeline({ kind: "reasoning", author: pickStr(payload, "handle") ?? "assistant", text });
+      if (text) pushTimeline({ kind: "reasoning", author: pickStr(payload, "handle") ?? state.activeAgentSlug, text });
       return;
     }
 
-    if (type.includes("team_spawn")) {
+    if (type.includes("failover")) {
+      void refreshModelHealth();
+      pushTimeline({
+        kind: "system",
+        title: "model_failover",
+        text: `Failover: ${pickStr(payload, "model") ?? "primary"} → ${pickStr(payload, "fallback_model") ?? "backup"} (${pickStr(payload, "category", "reason") ?? "health"})`,
+        failoverFrom: pickStr(payload, "model"),
+      });
+      return;
+    }
+
+    if (type.includes("team_spawn") || type === "worker.assigned") {
       const handle = pickStr(payload, "handle", "agent_slug") ?? "specialist";
       const scopeRaw = payload?.write_scope;
       const writeScope = Array.isArray(scopeRaw) ? scopeRaw.join(", ") : typeof scopeRaw === "string" ? scopeRaw : undefined;
       upsertExpert({
         handle,
         agent_slug: pickStr(payload, "agent_slug") ?? handle,
-        role: pickStr(payload, "role"),
+        role: pickStr(payload, "role", "title"),
         status: "running",
         write_scope: writeScope,
       });
@@ -349,19 +517,24 @@ export function createAppStore(client: LiuniumClient, workspace: string, initial
 
     if (type.includes("team_plan") && payload) {
       const rawTasks = (payload.tasks ?? payload.steps ?? payload.items) as unknown;
-      if (Array.isArray(rawTasks)) {
-        setState("teamPlan", rawTasks as TeamPlanStep[]);
-      }
+      if (Array.isArray(rawTasks)) setState("teamPlan", rawTasks as TeamPlanStep[]);
       pushTimeline({ kind: "team_plan", title: "plan", text: JSON.stringify(payload).slice(0, 200) });
       return;
     }
 
     if (type.includes("tool")) {
       const toolId = pickStr(payload, "tool_id", "tool") ?? type;
-      const status = pickStr(payload, "status") ?? "";
+      const status = pickStr(payload, "status") ?? "running";
       const handle = pickStr(payload, "handle", "agent_slug");
       if (handle) upsertExpert({ handle, current_tool: status === "completed" ? undefined : toolId });
-      pushTimeline({ kind: "tool", author: handle, title: toolId, status, text: `${toolId} ${status}`.trim() });
+      pushTimeline({
+        kind: "tool",
+        author: handle,
+        title: toolId,
+        status,
+        durationMs: typeof payload?.duration_ms === "number" ? payload.duration_ms : undefined,
+        text: `${toolId} ${status}`.trim(),
+      });
       return;
     }
 
@@ -374,31 +547,32 @@ export function createAppStore(client: LiuniumClient, workspace: string, initial
 
     if (type.includes("error") || type.includes("failed")) {
       setState("runStatus", "failed");
-      pushTimeline({ kind: "error", title: type, text: ev.data.slice(0, 400) });
+      const msg = pickStr(payload, "message", "error") ?? ev.data.slice(0, 400);
+      const cat = pickStr(payload, "category", "code");
+      setState("lastError", { title: type, message: msg, category: cat, timestamp: new Date().toISOString() });
+      pushTimeline({ kind: "error", title: type, text: msg, meta: payload ?? undefined });
+      void refreshModelHealth();
       return;
     }
 
     if (type === "run.completed" || type === "completed" || type === "turn.completed") {
       setState("runStatus", "completed");
-      setState("timeline", (list) =>
-        list.map((item) => (item.status === "streaming" ? { ...item, status: "done" } : item)),
-      );
+      setState("timeline", (list) => list.map((item) => (item.status === "streaming" ? { ...item, status: "done" } : item)));
       setState("experts", (list) => list.map((e) => (e.status === "running" ? { ...e, status: "done" } : e)));
       void refreshWorkspace();
+      void refreshModelHealth();
     }
   };
 
   const hydrateApprovalPreview = async (approval: ApprovalRequest) => {
     const toolId = (approval.tool_id ?? approval.tool ?? "").toLowerCase();
-    if (toolId !== "write_file" && toolId !== "edit_file") return;
+    if (toolId !== "write_file" && toolId !== "edit_file" && toolId !== "replace_lines") return;
     if (state.approvalPreviews[approval.id]) return;
-
     const rawArgs = approval.parameters_json ?? approval.parameters_preview;
     if (!rawArgs) return;
     const parsed = tryParseJson(rawArgs);
     const path = pickStr(parsed, "path", "filepath");
     if (!path) return;
-
     try {
       const preview = await client.previewDiff({
         tool_id: toolId,
@@ -407,61 +581,107 @@ export function createAppStore(client: LiuniumClient, workspace: string, initial
         target: typeof parsed?.target === "string" ? parsed.target : undefined,
         replacement: typeof parsed?.replacement === "string" ? parsed.replacement : undefined,
       });
-      setState("approvalPreviews", approval.id, {
-        diff: preview.diff,
-        additions: preview.additions,
-        deletions: preview.deletions,
-      });
+      setState("approvalPreviews", approval.id, { diff: preview.diff, additions: preview.additions, deletions: preview.deletions });
     } catch {
-      // non-fatal preview error
+      // non-fatal
     }
   };
 
   const refreshApprovals = async () => {
     try {
-      const list = await scopedClient().listApprovals("pending");
-      setState("approvals", list);
-      if (state.selectedApprovalIdx >= list.length) {
-        setState("selectedApprovalIdx", Math.max(0, list.length - 1));
-      }
-      if (list.length > 0 && state.runStatus === "idle") {
-        setState("runStatus", "awaiting_approval");
-      }
-      for (const item of list) {
-        void hydrateApprovalPreview(item);
-      }
+      const pending = await scopedClient().listApprovals("pending", state.activeRunId ?? undefined);
+      setState("approvals", pending);
+      if (state.selectedApprovalIdx >= pending.length) setState("selectedApprovalIdx", Math.max(0, pending.length - 1));
+      if (pending.length > 0 && state.runStatus === "running") setState("runStatus", "awaiting_approval");
+      for (const a of pending.slice(0, 5)) void hydrateApprovalPreview(a);
     } catch {
-      // ignore transient error
+      // ignore offline
     }
   };
 
   const refreshWorkspace = async () => {
     try {
-      const [tree, vcs] = await Promise.all([
-        client.getFileTree(".", 3, false),
-        client.getVcsStatus(),
-      ]);
+      const [tree, vcs] = await Promise.all([client.getFileTree(".", 3, false), client.getVcsStatus()]);
       setState("fileTree", tree.entries);
       setState("vcs", vcs);
-      setState("connection", "connected");
     } catch {
-      setState("connection", "reconnecting");
+      // ignore offline
+    }
+  };
+
+  const refreshModelHealth = async () => {
+    try {
+      const snapshot = await client.getModelHealth();
+      setState("modelHealthSnapshot", snapshot);
+      setState("modelHealth", snapshotToHints(snapshot));
+    } catch {
+      // Keep last snapshot cleanly without fabricating fake health.
     }
   };
 
   const refreshModels = async () => {
     try {
-      const [providers, routes, invocations] = await Promise.all([
-        client.listProviders(),
-        client.listRoutes(),
-        client.listModelInvocations(30),
+      const [providers, routes, catalog] = await Promise.all([
+        client.listProviders().catch(() => state.providers),
+        client.listRoutes().catch(() => state.routes),
+        client.getModelCatalog().catch(() => null),
       ]);
       setState("providers", providers);
       setState("routes", routes);
-      setState("modelHealth", deriveModelHealth(invocations));
+      if (catalog?.models) setState("modelCatalog", catalog.models);
+      if (catalog?.health) {
+        setState("modelHealthSnapshot", catalog.health);
+        setState("modelHealth", snapshotToHints(catalog.health));
+      } else {
+        await refreshModelHealth();
+      }
     } catch {
       // ignore
     }
+  };
+
+  const resetModelHealth = async (target?: { provider_instance_id?: string; model?: string }) => {
+    await client.resetModelHealth(target);
+    await refreshModelHealth();
+    setState("statusBanner", "Reset ModelHealthRegistry cooldowns.");
+  };
+
+  const probeProvider = async (providerId: string, model?: string) => {
+    try {
+      const result = await client.probeProvider(providerId, model);
+      setState("probeResults", providerId, result);
+      await refreshModelHealth();
+      setState(
+        "statusBanner",
+        result.status === "ok"
+          ? `Probe OK (${result.protocol ?? "auto"} ${result.latency_ms ?? 0}ms)`
+          : `Probe FAILED: ${result.error ?? "unknown"}`,
+      );
+      return result;
+    } catch (err) {
+      const fallback: ProviderProbeResult = { status: "failed", provider_instance_id: providerId, error: String(err) };
+      setState("probeResults", providerId, fallback);
+      setState("lastError", { title: "probe_failed", message: String(err), timestamp: new Date().toISOString() });
+      return fallback;
+    }
+  };
+
+  const discoverHarnesses = async () => {
+    const list = await client.discoverHarnesses().catch(() => []);
+    setState("harnessCandidates", list);
+    return list;
+  };
+
+  const connectHarness = async (input: { driver: string; binary_path?: string; protocol: string; display_name?: string; model?: string }) => {
+    await client.connectHarness(input);
+    await refreshModels();
+    setState("statusBanner", `Connected harness ${input.driver} (${input.protocol}).`);
+  };
+
+  const saveRouteCandidates = async (purpose: string, candidates: ModelRouteCandidate[]) => {
+    await client.setRouteCandidates(purpose, candidates);
+    await refreshModels();
+    setState("statusBanner", `Updated route '${purpose}' (${candidates.length} candidate(s)).`);
   };
 
   const refreshSessions = async () => {
@@ -473,43 +693,77 @@ export function createAppStore(client: LiuniumClient, workspace: string, initial
     }
   };
 
+  const refreshSkillsAndMcp = async () => {
+    const [skills, mcp] = await Promise.all([
+      client.listSkills().catch(() => state.skills),
+      client.listMcpServers().catch(() => state.mcpServers),
+    ]);
+    setState("skills", skills);
+    setState("mcpServers", mcp);
+  };
+
+  const toggleSkill = async (skillId: string, enabled: boolean) => {
+    await client.setSkillEnabled(skillId, enabled);
+    await refreshSkillsAndMcp();
+  };
+
+  const toggleMcp = async (serverId: string, enabled: boolean) => {
+    await client.setMcpServerEnabled(serverId, enabled);
+    await refreshSkillsAndMcp();
+  };
+
+  const testMcp = async (serverId: string) => {
+    const res = await client.testMcpServer(serverId);
+    setState("statusBanner", `MCP test ${serverId}: ${JSON.stringify(res).slice(0, 80)}`);
+    await refreshSkillsAndMcp();
+  };
+
+  const searchSymbols = async (query: string) => {
+    try {
+      const res = await client.searchSymbols(query, 30);
+      setState("symbolCache", res.symbols);
+      return res.symbols;
+    } catch {
+      return [];
+    }
+  };
+
   const hydrate = async () => {
     try {
-      const [readiness, modes, mcp] = await Promise.all([
+      const [readiness, fullReadiness, modes, agents] = await Promise.all([
         client.getToolLayerReadiness().catch(() => null),
+        client.getReadiness().catch(() => null),
         client.listAgentModes().catch(() => []),
-        client.listMcpServers().catch(() => []),
+        client.listAgents().catch(() => []),
       ]);
       if (readiness) setState("toolReadiness", readiness);
-      setState(
-        "availableModes",
-        modes.map((m) => ({ slug: m.slug, display_name: m.display_name })),
-      );
-      setState("mcpServers", mcp);
+      if (fullReadiness) setState("readiness", fullReadiness);
+      setState("availableModes", modes.map((m) => ({ slug: m.slug, display_name: m.display_name, description: m.description })));
+      setState("availableAgents", agents);
       setState("connection", "connected");
     } catch {
       setState("connection", "offline");
     }
 
-    await Promise.all([refreshWorkspace(), refreshApprovals(), refreshModels(), refreshSessions()]);
+    await Promise.all([refreshWorkspace(), refreshApprovals(), refreshModels(), refreshSessions(), refreshSkillsAndMcp()]);
 
     pollTimer = setInterval(() => {
-      void refreshWorkspace();
+      void refreshModelHealth();
       void refreshApprovals();
+      if (state.sessionId) {
+        void scopedClient().getSessionToolExecutions(state.sessionId).then((rows) => setState("toolExecutions", rows)).catch(() => {});
+        void scopedClient().getSessionTaskNodes(state.sessionId).then((rows) => setState("taskNodes", rows)).catch(() => {});
+      }
       if (state.activeRunId && (state.runStatus === "running" || state.runStatus === "awaiting_approval")) {
         void scopedClient()
           .getRunOrchestration(state.activeRunId)
           .then((orch) => {
-            if (Array.isArray(orch.agent_instances) && orch.agent_instances.length > 0) {
-              setState("experts", orch.agent_instances);
-            }
-            if (Array.isArray(orch.tasks) && orch.tasks.length > 0) {
-              setState("teamPlan", orch.tasks);
-            }
+            if (Array.isArray(orch.agent_instances) && orch.agent_instances.length > 0) setState("experts", orch.agent_instances);
+            if (Array.isArray(orch.tasks) && orch.tasks.length > 0) setState("teamPlan", orch.tasks);
           })
           .catch(() => {});
       }
-    }, 3000);
+    }, 5000);
   };
 
   const ensureSession = async (): Promise<string> => {
@@ -528,6 +782,7 @@ export function createAppStore(client: LiuniumClient, workspace: string, initial
     const scoped = storageId ? client.withStorageScope(storageId) : client;
     const session = await scoped.createSession(projectId, `${state.mode} session`, modeVersionId);
     setState("sessionId", session.id);
+    setState("sessionTitle", session.title ?? `${state.mode} session`);
     await refreshSessions();
     return session.id;
   };
@@ -536,7 +791,6 @@ export function createAppStore(client: LiuniumClient, workspace: string, initial
     streamAbort?.abort();
     const ac = new AbortController();
     streamAbort = ac;
-
     try {
       for await (const ev of scopedClient().streamRunEvents(runId, afterSeq, ac.signal)) {
         applySseEvent(ev);
@@ -544,33 +798,94 @@ export function createAppStore(client: LiuniumClient, workspace: string, initial
     } catch (err) {
       if (!ac.signal.aborted) {
         setState("connection", "reconnecting");
+        setState("lastError", { title: "stream_error", message: String(err), timestamp: new Date().toISOString() });
         pushTimeline({ kind: "error", title: "stream_error", text: String(err) });
       }
     }
   };
 
+  const switchMode = async (slug: string) => {
+    setState("mode", slug);
+    setState("activeAgentSlug", slug === "solo" ? "coder" : slug);
+    setState("sessionId", null);
+    setState("statusBanner", `Mode switched to '${slug}'.`);
+  };
+
+  const selectSession = async (sessionId: string) => {
+    setState("sessionId", sessionId);
+    const meta = state.sessions.find((s) => s.id === sessionId);
+    if (meta?.title) setState("sessionTitle", meta.title);
+    try {
+      const [msgs, execs, nodes] = await Promise.all([
+        scopedClient().listSessionMessages(sessionId),
+        scopedClient().getSessionToolExecutions(sessionId).catch(() => []),
+        scopedClient().getSessionTaskNodes(sessionId).catch(() => []),
+      ]);
+      setState("toolExecutions", execs);
+      setState("taskNodes", nodes);
+      setState(
+        "timeline",
+        msgs.map((m, idx) => ({
+          id: m.id ?? `m-${idx}`,
+          kind: m.role === "user" ? "user" : m.role === "system" ? "system" : "assistant",
+          timestamp: (m.created_at ?? "").slice(11, 19) || "--:--:--",
+          author: m.role === "user" ? "you" : state.activeAgentSlug,
+          text: m.content ?? "",
+        })),
+      );
+    } catch (err) {
+      setState("lastError", { title: "load_session_failed", message: String(err), timestamp: new Date().toISOString() });
+    }
+  };
+
+  const newSession = () => {
+    streamAbort?.abort();
+    setState("sessionId", null);
+    setState("sessionTitle", "New Session");
+    setState("activeRunId", null);
+    setState("runStatus", "idle");
+    setState("timeline", []);
+    setState("experts", []);
+    setState("teamPlan", []);
+  };
+
+  const renameSession = async (sessionId: string, title: string) => {
+    await scopedClient().renameSession(sessionId, title);
+    if (state.sessionId === sessionId) setState("sessionTitle", title);
+    await refreshSessions();
+  };
+
+  const trashSession = async (sessionId: string) => {
+    await scopedClient().trashSession(sessionId);
+    if (state.sessionId === sessionId) newSession();
+    await refreshSessions();
+  };
+
+  const forkSession = async (messageId?: string) => {
+    if (!state.sessionId) return;
+    const forked = await scopedClient().forkSession(state.sessionId, messageId);
+    await refreshSessions();
+    await selectSession(forked.id);
+    setState("statusBanner", `Forked session → ${forked.title ?? forked.id.slice(0, 8)}`);
+  };
+
   const sendPrompt = async (rawText: string) => {
     const trimmed = rawText.trim();
     if (!trimmed) return;
-
+    lastPromptSent = trimmed;
     stash.pushHistory(trimmed);
     const refs = extractFileMentions(trimmed);
     for (const ref of refs) frecency.record(ref.path);
 
-    // Expand attached terminal snippets / file context notes cleanly.
     const attachmentBlock =
-      state.composerAttachments.length > 0
-        ? `\n\n[Attached Context]\n${state.composerAttachments.join("\n---\n")}`
-        : "";
-    const fullContent = trimmed + attachmentBlock;
-
+      state.composerAttachments.length > 0 ? `\n\n[Attached Context]\n${state.composerAttachments.join("\n---\n")}` : "";
     pushTimeline({ kind: "user", author: "you", text: trimmed });
     setState("composerAttachments", []);
     setState("runStatus", "running");
 
     try {
       const sessionId = await ensureSession();
-      const resp = await scopedClient().submitInteraction(sessionId, fullContent);
+      const resp = await scopedClient().submitInteraction(sessionId, trimmed + attachmentBlock);
       if (resp.run_id) {
         setState("activeRunId", resp.run_id);
         setState("lastEventSeq", 0);
@@ -578,6 +893,7 @@ export function createAppStore(client: LiuniumClient, workspace: string, initial
       }
     } catch (err) {
       setState("runStatus", "failed");
+      setState("lastError", { title: "submit_failed", message: String(err), timestamp: new Date().toISOString() });
       pushTimeline({ kind: "error", title: "submit_failed", text: String(err) });
     }
   };
@@ -594,6 +910,41 @@ export function createAppStore(client: LiuniumClient, workspace: string, initial
     }
   };
 
+  const retryActiveRun = async () => {
+    if (state.activeRunId) {
+      try {
+        const resp = await scopedClient().retryRun(state.activeRunId);
+        if (resp.run_id) {
+          setState("activeRunId", resp.run_id);
+          setState("runStatus", "running");
+          void streamRun(resp.run_id);
+          return;
+        }
+      } catch {
+        // Fall through to resending last prompt
+      }
+    }
+    if (lastPromptSent) await sendPrompt(lastPromptSent);
+  };
+
+  const steerTeammate = async (handle: string, message: string) => {
+    if (!state.activeRunId) return;
+    await scopedClient().steerTeammate(state.activeRunId, handle, message);
+    setState("statusBanner", `Steered @${handle}.`);
+  };
+
+  const pauseTeammate = async (handle: string) => {
+    if (!state.activeRunId) return;
+    await scopedClient().pauseTeammate(state.activeRunId, handle);
+    upsertExpert({ handle, status: "paused" });
+  };
+
+  const resumeTeammate = async (handle: string) => {
+    if (!state.activeRunId) return;
+    await scopedClient().resumeTeammate(state.activeRunId, handle);
+    upsertExpert({ handle, status: "running" });
+  };
+
   const decideApproval = async (approvalId: string, decision: "approved" | "denied", reason?: string) => {
     try {
       await scopedClient().decideApproval(approvalId, decision, reason);
@@ -603,11 +954,10 @@ export function createAppStore(client: LiuniumClient, workspace: string, initial
         text: `${decision.toUpperCase()} approval ${approvalId.slice(0, 8)}${reason ? ` (${reason})` : ""}`,
       });
       await refreshApprovals();
-      if (state.approvals.length === 0 && state.runStatus === "awaiting_approval") {
-        setState("runStatus", "running");
-      }
+      if (state.approvals.length === 0 && state.runStatus === "awaiting_approval") setState("runStatus", "running");
       await refreshWorkspace();
     } catch (err) {
+      setState("lastError", { title: "approval_failed", message: String(err), timestamp: new Date().toISOString() });
       pushTimeline({ kind: "error", text: `Approval decision failed: ${String(err)}` });
     }
   };
@@ -620,96 +970,54 @@ export function createAppStore(client: LiuniumClient, workspace: string, initial
         setState("drawer", {
           open: true,
           mode: "diff",
-          path: diffRes.path,
-          language: relPath.split(".").pop() ?? "text",
+          path: relPath,
+          language: "diff",
           content: "",
           diff: diffRes.diff,
           additions: diffRes.additions,
           deletions: diffRes.deletions,
           scrollOffset: 0,
         });
+        setState("activeDrawer", "diff");
       } else {
-        const file = await client.readFile(relPath);
+        const fileRes = await client.readFile(relPath);
+        const stats = countDiffStats("");
         setState("drawer", {
           open: true,
           mode: "file",
-          path: file.path,
-          language: file.language,
-          content: file.content,
+          path: relPath,
+          language: fileRes.language,
+          content: fileRes.content,
           diff: "",
-          additions: 0,
-          deletions: 0,
+          additions: stats.additions,
+          deletions: stats.deletions,
           scrollOffset: 0,
         });
+        setState("activeDrawer", "diff");
       }
     } catch (err) {
-      pushTimeline({ kind: "error", text: `Failed to open ${relPath}: ${String(err)}` });
-    }
-  };
-
-  const switchMode = async (slug: string) => {
-    await client.resolvePublishedModeVersionId(slug);
-    setState("mode", slug);
-    setState("sessionId", null);
-    setState("statusBanner", `Mode switched to ${slug}. Next prompt starts a new session.`);
-    pushTimeline({ kind: "system", text: `Switched expert mode to '${slug}'.` });
-  };
-
-  const selectSession = async (sessionId: string) => {
-    setState("sessionId", sessionId);
-    try {
-      const messages = await scopedClient().listSessionMessages(sessionId);
-      setState(
-        "timeline",
-        messages.map((m, idx) => ({
-          id: m.id ?? `hist-${idx}`,
-          kind: m.role === "user" ? "user" : "assistant",
-          timestamp: (m.created_at ?? "").slice(11, 19),
-          author: m.role ?? "assistant",
-          text: typeof m.content === "string" ? m.content : JSON.stringify(m.content ?? ""),
-        })),
-      );
-    } catch (err) {
-      pushTimeline({ kind: "error", text: `Failed to load session: ${String(err)}` });
+      setState("lastError", { title: "preview_failed", message: String(err), timestamp: new Date().toISOString() });
     }
   };
 
   const createTerminal = async () => {
     try {
-      const info = await client.createPty({
-        session_id: state.sessionId ?? undefined,
-        cols: 100,
-        rows: Math.max(8, state.terminalHeight - 2),
-      });
+      const info = await client.createPty({ session_id: state.sessionId ?? undefined, cwd: workspace, cols: 80, rows: 16 });
       const emu = new TerminalEmulator(info.cols, info.rows);
       ptyEmulators.set(info.id, emu);
-
       setState("terminals", (list) => [
         ...list,
-        { info, lines: emu.snapshot().lines, cursorX: 0, cursorY: 0, connected: false, exitCode: null },
+        { info, lines: [`$ started ${info.title} (pid ${info.pid})`], cursorX: 0, cursorY: 0, connected: false, exitCode: null },
       ]);
       setState("activeTerminalId", info.id);
-      setState("showTerminal", true);
-
       const ws = new WebSocket(client.ptyWebSocketUrl(info.id));
-      ws.binaryType = "arraybuffer";
       ptySockets.set(info.id, ws);
-
       ws.onopen = () => {
         setState("terminals", (t) => t.info.id === info.id, "connected", true);
       };
-
-      ws.onmessage = async (event) => {
-        if (typeof event.data === "string") {
-          const ctrl = tryParseJson(event.data);
-          if (ctrl?.type === "exit") {
-            setState("terminals", (t) => t.info.id === info.id, "exitCode", Number(ctrl.code ?? 0));
-            return;
-          }
-          await emu.write(event.data);
-        } else {
-          await emu.write(new Uint8Array(event.data as ArrayBuffer));
-        }
+      ws.onmessage = (evt) => {
+        const data = typeof evt.data === "string" ? evt.data : "";
+        emu.write(data);
         const snap = emu.snapshot();
         setState("terminals", (t) => t.info.id === info.id, {
           lines: snap.lines,
@@ -717,12 +1025,11 @@ export function createAppStore(client: LiuniumClient, workspace: string, initial
           cursorY: snap.cursorY,
         });
       };
-
       ws.onclose = () => {
         setState("terminals", (t) => t.info.id === info.id, "connected", false);
       };
     } catch (err) {
-      pushTimeline({ kind: "error", text: `Failed to start PTY terminal: ${String(err)}` });
+      setState("statusBanner", `Terminal unavailable: ${String(err)}`);
     }
   };
 
@@ -730,20 +1037,14 @@ export function createAppStore(client: LiuniumClient, workspace: string, initial
     const id = state.activeTerminalId;
     if (!id) return;
     const ws = ptySockets.get(id);
-    if (ws && ws.readyState === WebSocket.OPEN) {
-      ws.send(new TextEncoder().encode(data));
-    }
+    if (ws && ws.readyState === WebSocket.OPEN) ws.send(data);
   };
 
   const resizeActiveTerminal = (cols: number, rows: number) => {
     const id = state.activeTerminalId;
     if (!id) return;
-    const emu = ptyEmulators.get(id);
-    emu?.resize(cols, rows);
-    const ws = ptySockets.get(id);
-    if (ws && ws.readyState === WebSocket.OPEN) {
-      ws.send(JSON.stringify({ type: "resize", cols, rows }));
-    }
+    ptyEmulators.get(id)?.resize(cols, rows);
+    void client.resizePty(id, cols, rows).catch(() => {});
   };
 
   const closeTerminal = async (id: string) => {
@@ -760,9 +1061,7 @@ export function createAppStore(client: LiuniumClient, workspace: string, initial
     try { await client.closePty(id); } catch {}
     setState("terminals", (list) => {
       const next = list.filter((t) => t.info.id !== id);
-      if (state.activeTerminalId === id) {
-        setState("activeTerminalId", next[next.length - 1]?.info.id ?? null);
-      }
+      if (state.activeTerminalId === id) setState("activeTerminalId", next[next.length - 1]?.info.id ?? null);
       return next;
     });
   };
@@ -770,54 +1069,48 @@ export function createAppStore(client: LiuniumClient, workspace: string, initial
   const attachTerminalSnippet = (maxLines = 30) => {
     const id = state.activeTerminalId;
     if (!id) return;
-    const emu = ptyEmulators.get(id);
-    if (!emu) return;
-    const snippet = emu.getRecentOutput(maxLines);
+    const snippet = ptyEmulators.get(id)?.getRecentOutput(maxLines);
     if (!snippet) return;
     setState("composerAttachments", (list) => [...list, `[Terminal ${id}]\n${snippet}`]);
-    setState("statusBanner", `Attached last ${Math.min(maxLines, snippet.split("\n").length)} terminal line(s) to composer.`);
+    setState("statusBanner", `Attached ${snippet.split("\n").length} terminal line(s).`);
   };
 
-  const addProvider = async (input: {
-    display_name: string;
-    base_url: string;
-    model: string;
-    api_key: string;
-    bindAll: boolean;
-  }) => {
+  const addProvider: AppStoreController["addProvider"] = async (input) => {
     const created = await client.createProvider({
       display_name: input.display_name,
+      driver: input.driver ?? "openai",
+      protocol: input.protocol ?? "openai-chat",
       base_url: input.base_url,
       model: input.model,
-      api_key: input.api_key,
+      models: input.models ?? (input.model ? [input.model] : []),
+      api_key: input.api_key || undefined,
+      headers: input.headers,
+      timeout_seconds: input.timeout_seconds,
+      default_variant: input.default_variant,
     });
-    if (input.bindAll) {
-      const purposes = [
-        "experts-planning",
-        "experts-orchestration",
-        "experts-fast-read",
-        "experts-reasoning",
-        "experts-vision",
-        "experts-coding",
-        "experts-reasoning-code",
-        "experts-tools",
-        "experts-review",
-        "experts-docs",
-      ];
-      for (const purpose of purposes) {
-        await client.setRouteCandidates(purpose, [{ provider_instance_id: created.id, model: input.model }]);
+    if (input.bindAll && input.model) {
+      for (const purpose of ["chat", "coding", "planning", "review", "fast"]) {
+        await client.setRouteCandidates(purpose, [{ provider_instance_id: created.id, model: input.model }]).catch(() => {});
       }
     }
     await refreshModels();
-    pushTimeline({ kind: "system", text: `Added provider '${input.display_name}' (${input.model}) securely to kernel.` });
+    pushTimeline({ kind: "system", text: `Added provider '${input.display_name}' [${input.protocol ?? "openai-chat"}] (${input.model}).` });
+  };
+
+  const updateProvider: AppStoreController["updateProvider"] = async (providerId, input) => {
+    await client.updateProvider(providerId, input);
+    await refreshModels();
+    setState("statusBanner", `Updated provider ${providerId}.`);
+  };
+
+  const deleteProvider = async (providerId: string) => {
+    await client.deleteProvider(providerId, true);
+    await refreshModels();
+    setState("statusBanner", `Deleted provider ${providerId}.`);
   };
 
   const startWishFlow = async (goal: string) => {
-    const human = await client.registerTinaChatParticipant({
-      handle: `owner-${crypto.randomUUID().slice(0, 8)}`,
-      display_name: "Owner",
-      kind: "human",
-    });
+    const human = await client.registerTinaChatParticipant({ handle: `owner-${crypto.randomUUID().slice(0, 8)}`, display_name: "Owner", kind: "human" });
     const planner = await client.registerTinaChatParticipant({
       handle: `wish-planner-${crypto.randomUUID().slice(0, 6)}`,
       display_name: "Wish Planner",
@@ -827,16 +1120,12 @@ export function createAppStore(client: LiuniumClient, workspace: string, initial
       can_interpret_intent: true,
       discoverable: true,
     });
-    const conv = await client.createTinaChatConversation({
-      actor_id: human.id,
-      title: goal.slice(0, 60),
-      participant_ids: [planner.id],
-    });
+    const conv = await client.createTinaChatConversation({ actor_id: human.id, title: goal.slice(0, 60), participant_ids: [planner.id] });
     pushTimeline({
       kind: "team_message",
       author: "wish-planner",
-      title: "tina-chat",
-      text: `Created wish-planning conversation ${String(conv.id ?? "")} for: "${goal}". Unresolved blocking_questions block execution with HTTP 409 intent_requires_clarification.`,
+      title: "tina-chat (/wish)",
+      text: `Created wish-planning conversation ${String(conv.id ?? "")} for: "${goal}". Explicit /wish keeps wish-planner isolated from default coding mode.`,
     });
   };
 
@@ -846,9 +1135,7 @@ export function createAppStore(client: LiuniumClient, workspace: string, initial
     for (const ws of ptySockets.values()) {
       try { ws.close(); } catch {}
     }
-    for (const emu of ptyEmulators.values()) {
-      emu.dispose();
-    }
+    for (const emu of ptyEmulators.values()) emu.dispose();
     ptySockets.clear();
     ptyEmulators.clear();
   };
@@ -862,17 +1149,41 @@ export function createAppStore(client: LiuniumClient, workspace: string, initial
     refreshWorkspace,
     refreshApprovals,
     refreshModels,
+    refreshModelHealth,
+    resetModelHealth,
+    probeProvider,
+    discoverHarnesses,
+    connectHarness,
+    saveRouteCandidates,
     refreshSessions,
+    refreshSkillsAndMcp,
+    toggleSkill,
+    toggleMcp,
+    testMcp,
+    searchSymbols,
     switchMode,
+    setActiveAgentSlug: (slug) => setState("activeAgentSlug", slug),
+    setVariant: (variant) => setState("selectedVariant", variant),
     selectSession,
+    newSession,
+    renameSession,
+    trashSession,
+    forkSession,
     sendPrompt,
     cancelActiveRun,
+    retryActiveRun,
+    steerTeammate,
+    pauseTeammate,
+    resumeTeammate,
     decideApproval,
     setSelectedApprovalIdx: (idx) => setState("selectedApprovalIdx", idx),
     openFilePreview,
-    closeDrawer: () => setState("drawer", "open", false),
-    toggleDiffView: () =>
-      setState("diffPreference", (cur) => (cur === "split" ? "unified" : cur === "unified" ? "auto" : "split")),
+    closeDrawer: () => {
+      setState("drawer", "open", false);
+      setState("activeDrawer", null);
+    },
+    setActiveDrawer: (kind) => setState("activeDrawer", kind),
+    toggleDiffView: () => setState("diffPreference", (cur) => (cur === "split" ? "unified" : cur === "unified" ? "auto" : "split")),
     setFileTreeTab: (tab) => {
       setState("fileTreeTab", tab);
       setState("selectedFileIdx", 0);
@@ -881,6 +1192,7 @@ export function createAppStore(client: LiuniumClient, workspace: string, initial
       setState("fileTreeFilter", q);
       setState("selectedFileIdx", 0);
     },
+    setSelectedFileIdx: (idx) => setState("selectedFileIdx", idx),
     selectExpert: (handle) => setState("selectedExpertHandle", handle),
     createTerminal,
     selectTerminal: (id) => setState("activeTerminalId", id),
@@ -888,19 +1200,38 @@ export function createAppStore(client: LiuniumClient, workspace: string, initial
     resizeActiveTerminal,
     closeTerminal,
     attachTerminalSnippet,
+    setComposerTab: (tab) => setState("composerTab", tab),
     addAttachment: (label) => setState("composerAttachments", (list) => [...list, label]),
     removeAttachment: (idx) => setState("composerAttachments", (list) => list.filter((_, i) => i !== idx)),
     setDialog: (d) => setState("activeDialog", d),
+    setEditingProviderId: (id) => setState("editingProviderId", id),
+    setSelectedMessageId: (id) => setState("selectedMessageId", id),
+    setActiveAnchorId: (id) => setState("activeAnchorId", id),
+    setFindState: (patch) => setState("find", (cur) => ({ ...cur, ...patch })),
+    setStatusBanner: (msg) => setState("statusBanner", msg),
     togglePane: (pane) => {
-      if (pane === "filetree") setState("showFileTree", (v) => !v);
-      else if (pane === "sidebar") setState("showSidebar", (v) => !v);
-      else if (pane === "terminal") {
+      if (pane === "filetree") {
+        const next = !state.showFileTree;
+        setState("showFileTree", next);
+        setState("activeDrawer", next ? "files" : state.activeDrawer === "files" ? null : state.activeDrawer);
+      } else if (pane === "sidebar") {
+        const next = !state.showSidebar;
+        setState("showSidebar", next);
+        setState("activeDrawer", next ? "sidebar" : state.activeDrawer === "sidebar" ? null : state.activeDrawer);
+      } else if (pane === "diff") {
+        const next = !state.drawer.open;
+        setState("drawer", "open", next);
+        setState("activeDrawer", next ? "diff" : null);
+      } else if (pane === "terminal") {
         const next = !state.showTerminal;
         setState("showTerminal", next);
+        setState("activeDrawer", next ? "terminal" : state.activeDrawer === "terminal" ? null : state.activeDrawer);
         if (next && state.terminals.length === 0) void createTerminal();
       }
     },
     addProvider,
+    updateProvider,
+    deleteProvider,
     startWishFlow,
     applySseEvent,
     dispose,

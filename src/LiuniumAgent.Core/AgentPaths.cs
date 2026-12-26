@@ -8,6 +8,7 @@ public static class AgentPaths
 {
     public const string HomeEnvVar = "LIUNIUM_AGENT_HOME";
     public const string KernelDllEnvVar = "LIUNIUM_KERNEL_DLL";
+    public const string AgentPackEnvVar = "LIUNIUM_AGENT_PACK";
     public const string ExpertPackEnvVar = "LIUNIUM_EXPERTS_PACK";
     public const string ToolHostEnvVar = "LIUNIUM_TOOLHOST_PATH";
 
@@ -44,6 +45,8 @@ public static class AgentPaths
     public static string McpConfigFile(string dataRoot) => Path.Combine(dataRoot, "mcp.json");
     public static string HostTokenFile(string dataRoot) => Path.Combine(dataRoot, "host-token");
     public static string MagpieKeyFile(string dataRoot) => Path.Combine(dataRoot, "magpie-key");
+    public static string CredentialsDirectory(string dataRoot) => Path.Combine(dataRoot, "credentials");
+    public static string TuiPrefsFile(string dataRoot) => Path.Combine(dataRoot, "tui-prefs.json");
     public static string DatabaseFile(string dataRoot) => Path.Combine(dataRoot, "liunium.db");
     public static string LogsDirectory(string dataRoot) => Path.Combine(dataRoot, "logs");
 
@@ -63,18 +66,34 @@ public static class AgentPaths
     }
 
     /// <summary>
-    /// Locates the frozen experts-agent-pack.json shipped with Liunium v0.1.0.
+    /// Locates the coding-first default agent pack (config/coding-agent-pack.json),
+    /// falling back to LIUNIUM_AGENT_PACK / LIUNIUM_EXPERTS_PACK overrides.
     /// </summary>
-    public static string? LocateExpertsPack(string? configuredPath = null)
+    public static string? LocateDefaultAgentPack(string? configuredPath = null)
     {
-        foreach (var candidate in EnumerateCandidates(configuredPath, Environment.GetEnvironmentVariable(ExpertPackEnvVar),
-            Path.Combine("Configuration", "experts-agent-pack.json")))
+        var candidates = new List<string>();
+        if (!string.IsNullOrWhiteSpace(configuredPath)) candidates.Add(configuredPath);
+        var packEnv = Environment.GetEnvironmentVariable(AgentPackEnvVar);
+        if (!string.IsNullOrWhiteSpace(packEnv)) candidates.Add(packEnv);
+        var legacyEnv = Environment.GetEnvironmentVariable(ExpertPackEnvVar);
+        if (!string.IsNullOrWhiteSpace(legacyEnv)) candidates.Add(legacyEnv);
+
+        foreach (var start in new[] { AppContext.BaseDirectory, Environment.CurrentDirectory })
         {
-            if (File.Exists(candidate))
-                return Path.GetFullPath(candidate);
+            for (var dir = new DirectoryInfo(start); dir is not null; dir = dir.Parent)
+            {
+                candidates.Add(Path.Combine(dir.FullName, "config", "coding-agent-pack.json"));
+                var agentSibling = Path.Combine(dir.FullName, "LiuniumAgent", "config", "coding-agent-pack.json");
+                candidates.Add(agentSibling);
+            }
         }
-        return null;
+
+        return candidates.FirstOrDefault(File.Exists) is { } found ? Path.GetFullPath(found) : null;
     }
+
+    /// <summary>Backward-compatible alias for locating the active bootstrap agent pack.</summary>
+    public static string? LocateExpertsPack(string? configuredPath = null) =>
+        LocateDefaultAgentPack(configuredPath);
 
     /// <summary>
     /// Locates the compiled LiuniumAgent.ToolHost apphost executable.

@@ -3,8 +3,96 @@ using System.Net.Http.Json;
 using System.Runtime.CompilerServices;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 
 namespace LiuniumAgent.Core;
+
+public sealed record ProviderWriteRequest
+{
+    [JsonPropertyName("driver")]
+    public string? Driver { get; init; }
+
+    [JsonPropertyName("protocol")]
+    public string? Protocol { get; init; }
+
+    [JsonPropertyName("channel")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Channel { get; init; }
+
+    [JsonPropertyName("display_name")]
+    public string? DisplayName { get; init; }
+
+    [JsonPropertyName("connection_kind")]
+    public string? ConnectionKind { get; init; }
+
+    [JsonPropertyName("base_url")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? BaseUrl { get; init; }
+
+    [JsonPropertyName("model")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Model { get; init; }
+
+    [JsonPropertyName("models")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<string>? Models { get; init; }
+
+    [JsonPropertyName("api_key")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? ApiKey { get; init; }
+
+    [JsonPropertyName("clear_api_key")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? ClearApiKey { get; init; }
+
+    [JsonPropertyName("headers")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyDictionary<string, string>? Headers { get; init; }
+
+    [JsonPropertyName("timeout_seconds")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? TimeoutSeconds { get; init; }
+
+    [JsonPropertyName("default_variant")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? DefaultVariant { get; init; }
+
+    [JsonPropertyName("model_parameters")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public object? ModelParameters { get; init; }
+
+    [JsonPropertyName("model_profiles")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public object? ModelProfiles { get; init; }
+
+    [JsonPropertyName("image_input")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public object? ImageInput { get; init; }
+
+    [JsonPropertyName("capabilities")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<string>? Capabilities { get; init; }
+
+    [JsonPropertyName("binary_path")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? BinaryPath { get; init; }
+
+    [JsonPropertyName("home_path")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? HomePath { get; init; }
+
+    [JsonPropertyName("server_url")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? ServerUrl { get; init; }
+
+    [JsonPropertyName("launch_args")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? LaunchArgs { get; init; }
+
+    [JsonPropertyName("enabled")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? Enabled { get; init; }
+}
 
 /// <summary>
 /// Typed HTTP + SSE client strictly communicating through Liunium v0.1.0's /api/v1 surface.
@@ -69,6 +157,13 @@ public sealed class LiuniumApiClient : IDisposable
         return await ReadJsonOrThrowAsync(resp, ct).ConfigureAwait(false);
     }
 
+    public async Task<JsonElement> PatchJsonAsync(string path, object? body = null, string? ifMatch = null, CancellationToken ct = default)
+    {
+        using var req = CreateRequest(HttpMethod.Patch, path, body, ifMatch);
+        using var resp = await _http.SendAsync(req, ct).ConfigureAwait(false);
+        return await ReadJsonOrThrowAsync(resp, ct).ConfigureAwait(false);
+    }
+
     public async Task DeleteAsync(string path, string? ifMatch = null, CancellationToken ct = default)
     {
         using var req = CreateRequest(HttpMethod.Delete, path, ifMatch: ifMatch);
@@ -91,10 +186,16 @@ public sealed class LiuniumApiClient : IDisposable
     public Task<JsonElement> GetToolLayerReadinessAsync(CancellationToken ct = default) =>
         GetJsonAsync("/api/v1/tool-layer-readiness", ct);
 
-    // ── Models, Providers & Routes ─────────────────────────────────────────────
+    // ── Models, Providers, Protocols, Harnesses, Routes & Health ───────────────
+
+    public Task<JsonElement> GetProviderTemplatesAsync(CancellationToken ct = default) =>
+        GetJsonAsync("/api/v1/model-provider-templates", ct);
 
     public Task<JsonElement> ListProvidersAsync(CancellationToken ct = default) =>
         GetJsonAsync("/api/v1/model-providers", ct);
+
+    public Task<JsonElement> CreateProviderAsync(ProviderWriteRequest request, CancellationToken ct = default) =>
+        PostJsonAsync("/api/v1/model-providers", request, ct);
 
     public Task<JsonElement> CreateProviderAsync(
         string displayName,
@@ -103,18 +204,75 @@ public sealed class LiuniumApiClient : IDisposable
         string apiKey,
         string driver = "openai",
         string protocol = "openai-chat",
+        IReadOnlyDictionary<string, string>? headers = null,
+        int? timeoutSeconds = null,
+        string? defaultVariant = null,
         CancellationToken ct = default) =>
-        PostJsonAsync("/api/v1/model-providers", new
+        CreateProviderAsync(new ProviderWriteRequest
         {
-            driver,
-            protocol,
-            display_name = displayName,
-            connection_kind = "api-key",
-            base_url = baseUrl,
-            model,
-            api_key = apiKey,
-            enabled = true
+            Driver = driver,
+            Protocol = protocol,
+            DisplayName = displayName,
+            ConnectionKind = "api-key",
+            BaseUrl = baseUrl,
+            Model = model,
+            ApiKey = apiKey,
+            Headers = headers,
+            TimeoutSeconds = timeoutSeconds,
+            DefaultVariant = defaultVariant,
+            Enabled = true
         }, ct);
+
+    public async Task<JsonElement> UpdateProviderAsync(
+        Guid id,
+        ProviderWriteRequest request,
+        string? ifMatch = null,
+        bool force = false,
+        CancellationToken ct = default)
+    {
+        var path = $"/api/v1/model-providers/{id}" + (force ? "?force=true" : string.Empty);
+        var rev = ifMatch;
+        if (string.IsNullOrEmpty(rev))
+            rev = await FetchProviderRevisionAsync(id, ct).ConfigureAwait(false);
+        try
+        {
+            return await PutJsonAsync(path, request, rev, ct).ConfigureAwait(false);
+        }
+        catch (LiuniumApiException ex) when (ex.StatusCode is 412 or 428)
+        {
+            rev = await FetchProviderRevisionAsync(id, ct).ConfigureAwait(false);
+            return await PutJsonAsync(path, request, rev, ct).ConfigureAwait(false);
+        }
+    }
+
+    public async Task DeleteProviderAsync(Guid id, string? ifMatch = null, bool force = false, CancellationToken ct = default)
+    {
+        var path = $"/api/v1/model-providers/{id}" + (force ? "?force=true" : string.Empty);
+        var rev = ifMatch;
+        if (string.IsNullOrEmpty(rev))
+            rev = await FetchProviderRevisionAsync(id, ct).ConfigureAwait(false);
+        try
+        {
+            await DeleteAsync(path, rev, ct).ConfigureAwait(false);
+        }
+        catch (LiuniumApiException ex) when (ex.StatusCode is 412 or 428)
+        {
+            rev = await FetchProviderRevisionAsync(id, ct).ConfigureAwait(false);
+            await DeleteAsync(path, rev, ct).ConfigureAwait(false);
+        }
+    }
+
+    public Task<JsonElement> ProbeProviderAsync(Guid id, string? model = null, CancellationToken ct = default) =>
+        PostJsonAsync($"/api/v1/model-providers/{id}/probe", model is null ? new { } : new { model }, ct);
+
+    public Task<JsonElement> RefreshProviderModelsAsync(Guid id, CancellationToken ct = default) =>
+        PostJsonAsync($"/api/v1/model-providers/{id}/models/refresh", new { }, ct);
+
+    public Task<JsonElement> DiscoverHarnessesAsync(CancellationToken ct = default) =>
+        GetJsonAsync("/api/v1/model-providers/harnesses/discover", ct);
+
+    public Task<JsonElement> ConnectHarnessAsync(object payload, CancellationToken ct = default) =>
+        PostJsonAsync("/api/v1/model-providers/harnesses/connect", payload, ct);
 
     public Task<JsonElement> ListRoutesAsync(CancellationToken ct = default) =>
         GetJsonAsync("/api/v1/model-routes", ct);
@@ -123,16 +281,15 @@ public sealed class LiuniumApiClient : IDisposable
     {
         var payload = new
         {
-            candidates = candidates.Select(c => new { provider_instance_id = c.ProviderId, model = c.Model }).ToArray()
+            candidates = candidates.Select((c, i) => new { provider_instance_id = c.ProviderId, model = c.Model, position = i }).ToArray()
         };
         var path = $"/api/v1/model-routes/{Uri.EscapeDataString(purpose)}";
         try
         {
             return await PutJsonAsync(path, payload, ct: ct).ConfigureAwait(false);
         }
-        catch (LiuniumApiException ex) when (ex.StatusCode == 428)
+        catch (LiuniumApiException ex) when (ex.StatusCode is 412 or 428)
         {
-            // Fetch current numeric revision for If-Match and retry once.
             var routes = ExtractArray(await ListRoutesAsync(ct).ConfigureAwait(false));
             var existing = routes.FirstOrDefault(r =>
                 r.TryGetProperty("purpose", out var p) && string.Equals(p.GetString(), purpose, StringComparison.OrdinalIgnoreCase));
@@ -152,7 +309,35 @@ public sealed class LiuniumApiClient : IDisposable
     public Task<JsonElement> ListModelInvocationsAsync(int limit = 20, CancellationToken ct = default) =>
         GetJsonAsync($"/api/v1/model-invocations?limit={limit}", ct);
 
-    // ── Modes, Projects & Sessions ─────────────────────────────────────────────
+    public Task<JsonElement> GetModelHealthAsync(CancellationToken ct = default) =>
+        GetJsonAsync("/api/v1/model-health", ct);
+
+    public Task<JsonElement> ResetModelHealthAsync(Guid? providerInstanceId = null, string? model = null, CancellationToken ct = default) =>
+        PostJsonAsync("/api/v1/model-health/reset", new { provider_instance_id = providerInstanceId, model }, ct);
+
+    public Task<JsonElement> GetModelCatalogAsync(bool includeDisabled = false, CancellationToken ct = default) =>
+        GetJsonAsync($"/api/v1/model-catalog?include_disabled={(includeDisabled ? "true" : "false")}", ct);
+
+    // ── Agent Packs, Workspace Defaults, Modes, Projects & Sessions ───────────
+
+    public Task<JsonElement> ListAgentsAsync(CancellationToken ct = default) =>
+        GetJsonAsync("/api/v1/agents", ct);
+
+    public Task<JsonElement> GetWorkspaceDefaultsAsync(CancellationToken ct = default) =>
+        GetJsonAsync("/api/v1/workspace-defaults", ct);
+
+    public Task<JsonElement> PreviewAgentPackAsync(object envelope, CancellationToken ct = default) =>
+        PostJsonAsync("/api/v1/agent-packs/install-preview", envelope, ct);
+
+    public Task<JsonElement> ApplyAgentPackAsync(string packId, string previewId, object envelope, long? expectedRevision = null, CancellationToken ct = default) =>
+        PutJsonAsync($"/api/v1/agent-packs/{Uri.EscapeDataString(packId)}", new
+        {
+            preview_id = previewId,
+            envelope
+        }, ifMatch: expectedRevision?.ToString(), ct: ct);
+
+    public Task<JsonElement> AdoptAgentPackDefaultsAsync(string packId, CancellationToken ct = default) =>
+        PostJsonAsync($"/api/v1/agent-packs/{Uri.EscapeDataString(packId)}/adopt-defaults", new { }, ct);
 
     public Task<JsonElement> ListAgentModesAsync(CancellationToken ct = default) =>
         GetJsonAsync("/api/v1/agent-modes", ct);
@@ -186,7 +371,7 @@ public sealed class LiuniumApiClient : IDisposable
                     return vidg;
             }
         }
-        throw new InvalidOperationException($"Published mode '{modeSlug}' not found. Ensure experts-agent-pack.json is loaded.");
+        throw new InvalidOperationException($"Published mode '{modeSlug}' not found. Ensure coding-agent-pack.json is installed.");
     }
 
     public Task<JsonElement> CreateProjectAsync(string name, string workspacePath, CancellationToken ct = default) =>
@@ -200,6 +385,15 @@ public sealed class LiuniumApiClient : IDisposable
 
     public Task<JsonElement> ListSessionsAsync(CancellationToken ct = default) =>
         GetJsonAsync("/api/v1/sessions", ct);
+
+    public Task<JsonElement> UpdateSessionAsync(Guid sessionId, object patch, CancellationToken ct = default) =>
+        PatchJsonAsync($"/api/v1/sessions/{sessionId}", patch, ct: ct);
+
+    public Task<JsonElement> ArchiveSessionAsync(Guid sessionId, CancellationToken ct = default) =>
+        PostJsonAsync($"/api/v1/sessions/{sessionId}/archive", new { }, ct);
+
+    public Task<JsonElement> TrashSessionAsync(Guid sessionId, CancellationToken ct = default) =>
+        PostJsonAsync($"/api/v1/sessions/{sessionId}/trash", new { }, ct);
 
     public Task<JsonElement> ListSessionMessagesAsync(Guid sessionId, CancellationToken ct = default) =>
         GetJsonAsync($"/api/v1/sessions/{sessionId}/messages", ct);
@@ -264,7 +458,7 @@ public sealed class LiuniumApiClient : IDisposable
     public Task<JsonElement> DecideApprovalAsync(Guid approvalId, string decision, string? reason = null, CancellationToken ct = default) =>
         PostJsonAsync($"/api/v1/approvals/{approvalId}/decision", new { decision, reason }, ct);
 
-    // ── TinaChat (Wish Planning -> Intent Handoff) ─────────────────────────────
+    // ── TinaChat (Explicit /wish Planning -> Intent Handoff) ──────────────────
 
     public Task<JsonElement> RegisterTinaChatParticipantAsync(object payload, CancellationToken ct = default) =>
         PostJsonAsync("/api/v1/tina-chat/participants", payload, ct);
@@ -281,12 +475,34 @@ public sealed class LiuniumApiClient : IDisposable
     public Task<JsonElement> ExecuteTinaChatIntentAsync(Guid conversationId, Guid intentId, object payload, CancellationToken ct = default) =>
         PostJsonAsync($"/api/v1/tina-chat/conversations/{conversationId}/intents/{intentId}/execute", payload, ct);
 
-    // ── MCP ────────────────────────────────────────────────────────────────────
+    // ── MCP & Skills ───────────────────────────────────────────────────────────
 
     public Task<JsonElement> ListMcpServersAsync(CancellationToken ct = default) =>
         GetJsonAsync("/api/v1/mcp/servers", ct);
 
+    public Task<JsonElement> ListToolMcpServersAsync(CancellationToken ct = default) =>
+        GetJsonAsync("/api/v1/tools/mcp/servers", ct);
+
+    public Task<JsonElement> TestMcpServerAsync(Guid resourceId, CancellationToken ct = default) =>
+        PostJsonAsync($"/api/v1/tools/mcp/servers/{resourceId}/test", new { }, ct);
+
+    public Task<JsonElement> SetMcpServerEnabledAsync(Guid resourceId, bool enabled, string? ifMatch = null, CancellationToken ct = default) =>
+        PatchJsonAsync($"/api/v1/tools/mcp/servers/{resourceId}/enabled", new { enabled }, ifMatch, ct);
+
+    public Task<JsonElement> ListSkillsAsync(bool includeBuiltins = true, CancellationToken ct = default) =>
+        GetJsonAsync($"/api/v1/tools/skills?include_builtins={(includeBuiltins ? "true" : "false")}", ct);
+
     // ── Helpers ────────────────────────────────────────────────────────────────
+
+    private async Task<string> FetchProviderRevisionAsync(Guid id, CancellationToken ct)
+    {
+        var providers = ExtractArray(await ListProvidersAsync(ct).ConfigureAwait(false));
+        var existing = providers.FirstOrDefault(p =>
+            p.TryGetProperty("id", out var pid) && pid.TryGetGuid(out var gid) && gid == id);
+        return existing.ValueKind == JsonValueKind.Object && existing.TryGetProperty("revision", out var revEl)
+            ? revEl.ToString()
+            : "0";
+    }
 
     public static IReadOnlyList<JsonElement> ExtractArray(JsonElement root)
     {

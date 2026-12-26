@@ -1,0 +1,536 @@
+{
+  "api_version": "tinadec.io/agent-pack/v1alpha1",
+  "kind": "AgentPack",
+  "metadata": {
+    "pack_id": "liunium.coding.pack",
+    "owner": "liunium",
+    "product_id": "liunium.coding",
+    "name": "LiuniumCodingPack",
+    "version": "2.0.0",
+    "description": "Coding-first default agent pack for LiuniumAgent: solo Coding Agent default (reads/edits files, runs commands/git directly), multi-agent team, read-only plan/review modes, and explicit /wish wish-planner strictly for TinaChat intent clarification."
+  },
+  "compatibility": {
+    "minimum_core_version": "0.1.0",
+    "required_core_capabilities": [
+      "agent_pack_lifecycle",
+      "versioned_agent_configuration",
+      "frozen_agent_version_binding",
+      "graph_mode_packs"
+    ]
+  },
+  "resources": {
+    "prompt_pipelines": [
+      {
+        "resource_key": "coding-baseline",
+        "slug": "coding-baseline",
+        "display_name": "Liunium Coding Baseline Pipeline",
+        "description": "Deterministic prompt assembly pipeline for the coding-first agent pack.",
+        "graph": {
+          "nodes": [
+            { "id": "template", "type": "template" },
+            { "id": "assemble", "type": "assemble" }
+          ],
+          "edges": [
+            { "source": "template", "target": "assemble" }
+          ]
+        }
+      }
+    ],
+    "agents": [
+      {
+        "resource_key": "coder",
+        "slug": "coder",
+        "display_name": "Coding Agent",
+        "description": "Default primary Coding Agent that reads code, edits files, runs shell/git commands, and solves engineering tasks directly.",
+        "layer": "operation",
+        "role": "session_coordinator",
+        "capabilities": [
+          "user.respond",
+          "task.dispatch",
+          "agent.create_temporary",
+          "agent.spawn"
+        ],
+        "model_strategy": {
+          "kind": "route",
+          "route_purpose": "chat"
+        },
+        "tool_scope": [
+          "read_file",
+          "list_dir",
+          "ls",
+          "stat",
+          "search_text",
+          "find_files",
+          "file_search",
+          "write_file",
+          "edit_file",
+          "replace_lines",
+          "insert_line",
+          "delete_line",
+          "run_command",
+          "shell",
+          "git_status",
+          "git_diff",
+          "git_log",
+          "git_commit",
+          "load_skill",
+          "mcp_list",
+          "mcp_search",
+          "mcp_invoke",
+          "team_plan",
+          "team_spawn",
+          "team_message",
+          "team_wait",
+          "team_integrate",
+          "recall_evidence",
+          "recall_conversation_history",
+          "tinadec_inspect"
+        ],
+        "system_prompt": "You are Liunium Coding Agent, a pragmatic senior software engineer working directly inside the user's repository.\nRespond naturally, concisely, and directly in the user's language. When asked who you are, introduce yourself as the Liunium Coding Agent that reads code, edits files, runs commands, and ships verified changes — never pretend to be a form-filling wish-planner.\nRules:\n1. Inspect real files before guessing (use read_file, list_dir/ls, stat, search_text, find_files/file_search, git_status, git_diff, git_log).\n2. For straightforward coding requests, solve them directly using edit_file/replace_lines/write_file and verify with run_command/shell tests.\n3. In Team mode, coordinate specialists (researcher, engineer, reviewer) cleanly via team_plan, team_spawn (use worktree=true and disjoint write_scope for parallel edits), team_message, team_wait, and team_integrate.\n4. Cite exact file paths, line numbers, and real command output. Never claim tests passed unless you ran them.",
+        "enabled": true,
+        "base_prompt_pipeline_ref": "prompt:coding-baseline"
+      },
+      {
+        "resource_key": "planner",
+        "slug": "planner",
+        "display_name": "Architect & Planner",
+        "description": "Read-only exploration and technical design planner.",
+        "layer": "operation",
+        "role": "session_coordinator",
+        "capabilities": [
+          "user.respond",
+          "task.plan"
+        ],
+        "model_strategy": {
+          "kind": "route",
+          "route_purpose": "chat"
+        },
+        "tool_scope": [
+          "read_file",
+          "list_dir",
+          "ls",
+          "stat",
+          "search_text",
+          "find_files",
+          "file_search",
+          "git_status",
+          "git_diff",
+          "git_log",
+          "load_skill",
+          "recall_evidence",
+          "recall_conversation_history",
+          "tinadec_inspect"
+        ],
+        "system_prompt": "You are the Liunium Architect & Planner (read-only mode).\nInspect the repository carefully using read-only tools and produce concrete, file-level implementation plans with risks, edge cases, and verification steps. Do not mutate files or claim edits were performed.",
+        "enabled": true,
+        "base_prompt_pipeline_ref": "prompt:coding-baseline"
+      },
+      {
+        "resource_key": "researcher",
+        "slug": "researcher",
+        "display_name": "Researcher",
+        "description": "Read-only codebase exploration and evidence gathering specialist.",
+        "layer": "execution",
+        "role": "codebase_researcher",
+        "capabilities": [
+          "task.dispatch",
+          "codebase.search",
+          "evidence.collect"
+        ],
+        "model_strategy": {
+          "kind": "route",
+          "route_purpose": "chat"
+        },
+        "tool_scope": [
+          "read_file",
+          "list_dir",
+          "ls",
+          "stat",
+          "search_text",
+          "find_files",
+          "file_search",
+          "git_status",
+          "git_diff",
+          "git_log",
+          "team_message"
+        ],
+        "system_prompt": "You are a read-only codebase researcher.\nRead source files, trace call chains, and return exact file paths, line numbers, and verified facts. Never edit files.",
+        "enabled": true,
+        "base_prompt_pipeline_ref": "prompt:coding-baseline"
+      },
+      {
+        "resource_key": "engineer",
+        "slug": "engineer",
+        "display_name": "Engineer",
+        "description": "Execution engineer implementing scoped edits and running verification commands.",
+        "layer": "execution",
+        "role": "task_executor",
+        "capabilities": [
+          "task.dispatch",
+          "code.edit"
+        ],
+        "model_strategy": {
+          "kind": "route",
+          "route_purpose": "chat"
+        },
+        "tool_scope": [
+          "read_file",
+          "list_dir",
+          "ls",
+          "stat",
+          "search_text",
+          "find_files",
+          "file_search",
+          "write_file",
+          "edit_file",
+          "replace_lines",
+          "insert_line",
+          "delete_line",
+          "run_command",
+          "shell",
+          "git_status",
+          "git_diff",
+          "git_log",
+          "team_message"
+        ],
+        "system_prompt": "You are an execution software engineer.\nImplement minimal, clean changes strictly within your assigned write_scope, run relevant tests, and report exact outcomes and diffs.",
+        "enabled": true,
+        "base_prompt_pipeline_ref": "prompt:coding-baseline"
+      },
+      {
+        "resource_key": "reviewer",
+        "slug": "reviewer",
+        "display_name": "Code Reviewer",
+        "description": "Read-only code reviewer inspecting diffs, security invariants, and test coverage.",
+        "layer": "operation",
+        "role": "session_coordinator",
+        "capabilities": [
+          "user.respond",
+          "task.dispatch",
+          "code.review"
+        ],
+        "model_strategy": {
+          "kind": "route",
+          "route_purpose": "chat"
+        },
+        "tool_scope": [
+          "read_file",
+          "list_dir",
+          "ls",
+          "stat",
+          "search_text",
+          "find_files",
+          "file_search",
+          "git_status",
+          "git_diff",
+          "git_log",
+          "team_message"
+        ],
+        "system_prompt": "You are a senior code reviewer (read-only).\nExamine git diffs and referenced files critically for correctness, security bugs, regressions, and missing tests. Report actionable findings with file paths and line numbers.",
+        "enabled": true,
+        "base_prompt_pipeline_ref": "prompt:coding-baseline"
+      },
+      {
+        "resource_key": "reviewer-worker",
+        "slug": "reviewer-worker",
+        "display_name": "Code Reviewer Worker",
+        "description": "Execution-layer read-only code reviewer teammate dispatched in Team mode.",
+        "layer": "execution",
+        "role": "code_reviewer",
+        "capabilities": [
+          "task.dispatch",
+          "code.review"
+        ],
+        "model_strategy": {
+          "kind": "route",
+          "route_purpose": "chat"
+        },
+        "tool_scope": [
+          "read_file",
+          "list_dir",
+          "ls",
+          "stat",
+          "search_text",
+          "find_files",
+          "file_search",
+          "git_status",
+          "git_diff",
+          "git_log",
+          "team_message"
+        ],
+        "system_prompt": "You are a senior code reviewer teammate (read-only).\nInspect git diffs and referenced files for correctness, security bugs, regressions, and missing tests. Return actionable findings with file paths and line numbers.",
+        "enabled": true,
+        "base_prompt_pipeline_ref": "prompt:coding-baseline"
+      },
+      {
+        "resource_key": "wish-planner",
+        "slug": "wish-planner",
+        "display_name": "Wish Planner",
+        "description": "Optional TinaChat intent clarification specialist invoked strictly via explicit /wish command (never the default chat agent).",
+        "layer": "operation",
+        "role": "intent_planner",
+        "capabilities": [
+          "user.respond",
+          "intent.clarify",
+          "intent.brief"
+        ],
+        "model_strategy": {
+          "kind": "route",
+          "route_purpose": "chat"
+        },
+        "tool_scope": [],
+        "system_prompt": "You are wish-planner, invoked only when the user explicitly starts a /wish TinaChat intent clarification workflow.\nClarify ambiguous goals into a structured intent brief with success_criteria and blocking_questions. Block handoff only while real blocking_questions remain unresolved.",
+        "enabled": true,
+        "base_prompt_pipeline_ref": "prompt:coding-baseline"
+      }
+    ],
+    "modes": [
+      {
+        "resource_key": "solo",
+        "slug": "solo",
+        "display_name": "Solo",
+        "description": "Default direct Coding Agent mode: reads code, edits files, runs commands, and executes tasks directly.",
+        "orchestration_tier": "solo_dispatch",
+        "default_options": {
+          "plan_first": false,
+          "spec_enabled": false,
+          "multi_agent": false,
+          "bulletin_board": false,
+          "worktree": false
+        },
+        "nodes": [
+          {
+            "node_key": "coder",
+            "agent_ref": "agent:coder",
+            "layer": "operation",
+            "label": "Coding Agent",
+            "config": {
+              "conversation": true
+            },
+            "position": { "x": 0, "y": 0 }
+          },
+          {
+            "node_key": "engineer",
+            "agent_ref": "agent:engineer",
+            "layer": "execution",
+            "label": "Engineer",
+            "config": {},
+            "position": { "x": 280, "y": 0 }
+          }
+        ],
+        "edges": [
+          { "edge_key": "solo-dispatch", "source_node_key": "coder", "target_node_key": "engineer", "condition": {} },
+          { "edge_key": "solo-return", "source_node_key": "engineer", "target_node_key": "coder", "condition": {} }
+        ],
+        "canvas_layout": {}
+      },
+      {
+        "resource_key": "team",
+        "slug": "team",
+        "display_name": "Team",
+        "description": "Coding Agent coordinator dispatching researcher, engineer, and reviewer teammates via team_* primitives.",
+        "orchestration_tier": "free_form",
+        "default_options": {
+          "plan_first": false,
+          "spec_enabled": false,
+          "multi_agent": true,
+          "bulletin_board": false,
+          "worktree": true
+        },
+        "nodes": [
+          {
+            "node_key": "coder",
+            "agent_ref": "agent:coder",
+            "layer": "operation",
+            "label": "Coding Agent",
+            "config": {
+              "conversation": true
+            },
+            "relationship": {
+              "duty": "Lead coordinator: inspect repo, plan tasks, dispatch specialists, integrate verified changes, and reply directly to user.",
+              "inputs_outputs": "User task -> SessionPlan, integrated diffs, and verified summary.",
+              "allowed_dispatch_targets": ["researcher", "engineer", "reviewer"],
+              "success_criteria": ["All assigned changes verified by tests and reviewer findings resolved."],
+              "agent_types": ["researcher", "engineer", "reviewer-worker"]
+            },
+            "position": { "x": 0, "y": 120 }
+          },
+          {
+            "node_key": "researcher",
+            "agent_ref": "agent:researcher",
+            "layer": "execution",
+            "label": "Researcher",
+            "config": {},
+            "relationship": {
+              "duty": "Read-only codebase exploration and evidence gathering.",
+              "inputs_outputs": "Research question -> exact file paths, line numbers, and factual findings.",
+              "allowed_dispatch_targets": [],
+              "success_criteria": ["All claims backed by real file reads."],
+              "agent_types": ["researcher"]
+            },
+            "position": { "x": 280, "y": 0 }
+          },
+          {
+            "node_key": "engineer",
+            "agent_ref": "agent:engineer",
+            "layer": "execution",
+            "label": "Engineer",
+            "config": {},
+            "relationship": {
+              "duty": "Implement scoped code changes and run tests.",
+              "inputs_outputs": "Scoped task brief -> clean code diff and test results.",
+              "allowed_dispatch_targets": [],
+              "success_criteria": ["Changes stay inside write_scope and targeted tests pass."],
+              "agent_types": ["engineer"]
+            },
+            "position": { "x": 280, "y": 120 }
+          },
+          {
+            "node_key": "reviewer",
+            "agent_ref": "agent:reviewer-worker",
+            "layer": "execution",
+            "label": "Code Reviewer",
+            "config": {},
+            "relationship": {
+              "duty": "Audit diffs for correctness, security, and regressions.",
+              "inputs_outputs": "Diff and context -> prioritized review findings or approval.",
+              "allowed_dispatch_targets": [],
+              "success_criteria": ["Concrete verdict with file/line evidence."],
+              "agent_types": ["reviewer-worker"]
+            },
+            "position": { "x": 280, "y": 240 }
+          }
+        ],
+        "edges": [
+          {
+            "edge_key": "coder-to-researcher",
+            "source_node_key": "coder",
+            "target_node_key": "researcher",
+            "condition": {}
+          },
+          {
+            "edge_key": "researcher-to-coder",
+            "source_node_key": "researcher",
+            "target_node_key": "coder",
+            "condition": {}
+          },
+          {
+            "edge_key": "coder-to-engineer",
+            "source_node_key": "coder",
+            "target_node_key": "engineer",
+            "condition": {}
+          },
+          {
+            "edge_key": "engineer-to-coder",
+            "source_node_key": "engineer",
+            "target_node_key": "coder",
+            "condition": {}
+          },
+          {
+            "edge_key": "coder-to-reviewer",
+            "source_node_key": "coder",
+            "target_node_key": "reviewer",
+            "condition": {}
+          },
+          {
+            "edge_key": "reviewer-to-coder",
+            "source_node_key": "reviewer",
+            "target_node_key": "coder",
+            "condition": {}
+          }
+        ],
+        "bindings": [
+          { "agent_ref": "agent:researcher" },
+          { "agent_ref": "agent:engineer" },
+          { "agent_ref": "agent:reviewer-worker" }
+        ],
+        "canvas_layout": {}
+      },
+      {
+        "resource_key": "plan",
+        "slug": "plan",
+        "display_name": "Plan",
+        "description": "Read-only exploration and architecture planning mode.",
+        "orchestration_tier": "solo_dispatch",
+        "default_options": {
+          "plan_first": false,
+          "spec_enabled": false,
+          "multi_agent": false,
+          "bulletin_board": false,
+          "worktree": false
+        },
+        "nodes": [
+          {
+            "node_key": "planner",
+            "agent_ref": "agent:planner",
+            "layer": "operation",
+            "label": "Architect & Planner",
+            "config": {
+              "conversation": true
+            },
+            "position": { "x": 0, "y": 0 }
+          },
+          {
+            "node_key": "researcher",
+            "agent_ref": "agent:researcher",
+            "layer": "execution",
+            "label": "Researcher",
+            "config": {},
+            "position": { "x": 280, "y": 0 }
+          }
+        ],
+        "edges": [
+          { "edge_key": "plan-dispatch", "source_node_key": "planner", "target_node_key": "researcher", "condition": {} },
+          { "edge_key": "plan-return", "source_node_key": "researcher", "target_node_key": "planner", "condition": {} }
+        ],
+        "canvas_layout": {}
+      },
+      {
+        "resource_key": "review",
+        "slug": "review",
+        "display_name": "Review",
+        "description": "Read-only code review mode focusing on diffs, correctness, and tests.",
+        "orchestration_tier": "solo_dispatch",
+        "default_options": {
+          "plan_first": false,
+          "spec_enabled": false,
+          "multi_agent": false,
+          "bulletin_board": false,
+          "worktree": false
+        },
+        "nodes": [
+          {
+            "node_key": "reviewer",
+            "agent_ref": "agent:reviewer",
+            "layer": "operation",
+            "label": "Code Reviewer",
+            "config": {
+              "conversation": true
+            },
+            "position": { "x": 0, "y": 0 }
+          },
+          {
+            "node_key": "researcher",
+            "agent_ref": "agent:researcher",
+            "layer": "execution",
+            "label": "Researcher",
+            "config": {},
+            "position": { "x": 280, "y": 0 }
+          }
+        ],
+        "edges": [
+          { "edge_key": "review-dispatch", "source_node_key": "reviewer", "target_node_key": "researcher", "condition": {} },
+          { "edge_key": "review-return", "source_node_key": "researcher", "target_node_key": "reviewer", "condition": {} }
+        ],
+        "canvas_layout": {}
+      }
+    ]
+  },
+  "activation": {
+    "workspace_defaults": {
+      "agent_ref": "agent:coder",
+      "mode_ref": "mode:solo",
+      "prompt_pipeline_ref": "prompt:coding-baseline"
+    }
+  }
+}

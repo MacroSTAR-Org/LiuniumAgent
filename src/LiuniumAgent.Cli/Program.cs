@@ -17,6 +17,13 @@ public static class Program
             cts.Cancel();
         };
 
+        // Handle top-level help flags before parsing options so -h / --help never launches chat.
+        if (args.Any(a => a is "-h" or "--help") || string.Equals(GetPositional(args, 0), "help", StringComparison.OrdinalIgnoreCase))
+        {
+            PrintUsage();
+            return 0;
+        }
+
         var dataRoot = GetOption(args, "--data-root") ?? AgentPaths.ResolveDataRoot();
         var config = AgentConfig.Load(dataRoot);
         var workspace = Path.GetFullPath(GetOption(args, "--workspace") ?? config.DefaultWorkspace ?? Environment.CurrentDirectory);
@@ -25,15 +32,37 @@ public static class Program
 
         var command = GetPositional(args, 0)?.ToLowerInvariant() ?? "chat";
 
-        if (command is "help" or "-h" or "--help")
-        {
-            PrintUsage();
-            return 0;
-        }
-
         if (command == "doctor")
         {
             return RunDoctor(dataRoot, workspace, config);
+        }
+
+        if (command == "migrate")
+        {
+            var (cfgMigrated, hadLegacyToml) = LegacyMigration.CleanLegacyConfigArtifacts(dataRoot);
+            if (!Directory.Exists(workspace))
+            {
+                Console.WriteLine(JsonSerializer.Serialize(new { config_migrated = cfgMigrated, had_legacy_toml = hadLegacyToml, default_mode = AgentConfig.Load(dataRoot).DefaultMode }, new JsonSerializerOptions { WriteIndented = true }));
+                return 0;
+            }
+            await using var migSupervisor = await KernelSupervisor.StartAsync(new KernelLaunchOptions
+            {
+                DataRoot = dataRoot,
+                WorkspaceRoot = workspace,
+                Config = AgentConfig.Load(dataRoot),
+                Port = portOpt
+            }, cts.Token).ConfigureAwait(false);
+            using var migApi = migSupervisor.CreateClient();
+            var dbMig = await LegacyMigration.EnsureCodingAgentDefaultAsync(migApi, migSupervisor.ExpertsPackPath, cts.Token).ConfigureAwait(false);
+            Console.WriteLine(JsonSerializer.Serialize(new
+            {
+                config_migrated = cfgMigrated,
+                had_legacy_toml = hadLegacyToml,
+                db_migrated = dbMig.Migrated,
+                reason = dbMig.Reason,
+                active_mode = dbMig.ActiveModeSlug
+            }, new JsonSerializerOptions { WriteIndented = true }));
+            return 0;
         }
 
         if (!Directory.Exists(workspace))
@@ -53,15 +82,29 @@ public static class Program
 
         using var api = supervisor.CreateClient();
 
+        // Automatically migrate legacy wish-planner/experts-core defaults to coding-first solo/coder.
+        try
+        {
+            var mig = await LegacyMigration.EnsureCodingAgentDefaultAsync(api, supervisor.ExpertsPackPath, cts.Token).ConfigureAwait(false);
+            if (mig.Migrated && command is "chat" or "run" or "gateway" or "desktop")
+            {
+                Console.Error.WriteLine(ConsoleRenderer.Dim($"[migration] switched workspace default -> '{mig.ActiveModeSlug}' ({mig.Reason})"));
+            }
+        }
+        catch (Exception ex)
+        {
+            Console.Error.WriteLine(ConsoleRenderer.Yellow($"[migration] warning: {ex.Message}"));
+        }
+
         // Auto-sync Magpie local gateway configuration if connected via magpie-agent-liunium plugin.
         if (config.Magpie?.IsReadyFor(dataRoot) == true)
         {
             try
             {
                 var syncedId = await MagpieSync.EnsureSyncedAsync(api, config.Magpie, dataRoot, cts.Token).ConfigureAwait(false);
-                if (syncedId.HasValue && command is "chat" or "run" or "gateway")
+                if (syncedId.HasValue && command is "chat" or "run" or "gateway" or "desktop")
                 {
-                    Console.Error.WriteLine(ConsoleRenderer.Dim($"[magpie] synced gateway {config.Magpie.BaseUrl} -> model '{config.Magpie.Model}' (10 experts-* routes)"));
+                    Console.Error.WriteLine(ConsoleRenderer.Dim($"[magpie] synced gateway {config.Magpie.BaseUrl} -> model '{config.Magpie.Model}' ({config.Magpie.Protocol ?? "openai-chat"})"));
                 }
             }
             catch (Exception ex)
@@ -92,6 +135,17 @@ public static class Program
 
                 return await LaunchTuiAsync(bunPath, tuiEntry, gateway.BaseUrl, supervisor.HostControlToken, workspace, mode, cts.Token).ConfigureAwait(false);
             }
+            case "desktop":
+            {
+                var bunPath = ResolveBunExecutable();
+                var repoRoot = LocateRepoRoot();
+                if (bunPath is null || repoRoot is null || !Directory.Exists(Path.Combine(repoRoot, "apps", "desktop")))
+                {
+                    Console.Error.WriteLine(ConsoleRenderer.Red("Cannot start Desktop client: missing 'bun' or 'apps/desktop'."));
+                    return 1;
+                }
+                return await LaunchDesktopAsync(bunPath, repoRoot, supervisor.BaseUrl, supervisor.HostControlToken, workspace, cts.Token).ConfigureAwait(false);
+            }
             case "gateway":
             {
                 await using var gateway = await GatewayHost.StartAsync(new GatewayOptions
@@ -116,22 +170,36 @@ public static class Program
             case "status":
             {
                 var health = await api.GetHealthAsync(cts.Token).ConfigureAwait(false);
+                var readiness = await api.GetReadinessAsync(cts.Token).ConfigureAwait(false);
+                var modelHealth = await api.GetModelHealthAsync(cts.Token).ConfigureAwait(false);
                 var tools = await api.GetToolLayerReadinessAsync(cts.Token).ConfigureAwait(false);
                 var sandbox = SandboxProbe.Probe();
                 Console.WriteLine(JsonSerializer.Serialize(new
                 {
                     base_url = supervisor.BaseUrl,
                     health,
+                    readiness,
+                    model_health = modelHealth,
                     tool_layer = tools,
                     sandbox
                 }, new JsonSerializerOptions { WriteIndented = true }));
                 return 0;
             }
+            case "health":
+            {
+                var readiness = await api.GetReadinessAsync(cts.Token).ConfigureAwait(false);
+                var modelHealth = await api.GetModelHealthAsync(cts.Token).ConfigureAwait(false);
+                Console.WriteLine(JsonSerializer.Serialize(new { readiness, model_health = modelHealth }, new JsonSerializerOptions { WriteIndented = true }));
+                return 0;
+            }
             case "models":
+            case "providers":
             {
                 var providers = await api.ListProvidersAsync(cts.Token).ConfigureAwait(false);
                 var routes = await api.ListRoutesAsync(cts.Token).ConfigureAwait(false);
-                Console.WriteLine(JsonSerializer.Serialize(new { providers, routes }, new JsonSerializerOptions { WriteIndented = true }));
+                var templates = await api.GetProviderTemplatesAsync(cts.Token).ConfigureAwait(false);
+                var modelHealth = await api.GetModelHealthAsync(cts.Token).ConfigureAwait(false);
+                Console.WriteLine(JsonSerializer.Serialize(new { templates, providers, routes, model_health = modelHealth }, new JsonSerializerOptions { WriteIndented = true }));
                 return 0;
             }
             case "approvals":
@@ -237,10 +305,58 @@ public static class Program
         }
     }
 
+    private static async Task<int> LaunchDesktopAsync(
+        string bunPath,
+        string repoRoot,
+        string kernelUrl,
+        string hostToken,
+        string workspace,
+        CancellationToken ct)
+    {
+        var gwDir = Path.Combine(repoRoot, "TinadecGateway");
+        var desktopDir = Path.Combine(repoRoot, "apps", "desktop");
+        var gwPsi = new ProcessStartInfo(bunPath)
+        {
+            WorkingDirectory = gwDir,
+            UseShellExecute = false
+        };
+        gwPsi.ArgumentList.Add("run");
+        gwPsi.ArgumentList.Add("src/index.ts");
+        gwPsi.Environment["TINADEC_CORE_URL"] = kernelUrl;
+        gwPsi.Environment["TINADEC_GATEWAY_PORT"] = "48730";
+        gwPsi.Environment["TINADEC_HOST_CONTROL_TOKEN"] = hostToken;
+
+        using var gwProc = Process.Start(gwPsi) ?? throw new InvalidOperationException("Failed to start TinadecGateway.");
+        try
+        {
+            await Task.Delay(800, ct).ConfigureAwait(false);
+            var deskPsi = new ProcessStartInfo(bunPath)
+            {
+                WorkingDirectory = desktopDir,
+                UseShellExecute = false
+            };
+            deskPsi.ArgumentList.Add("run");
+            deskPsi.ArgumentList.Add("dev");
+            deskPsi.Environment["TINADEC_GATEWAY_URL"] = "http://127.0.0.1:48730";
+            deskPsi.Environment["LIUNIUM_WORKSPACE"] = workspace;
+            using var deskProc = Process.Start(deskPsi) ?? throw new InvalidOperationException("Failed to start Electron desktop.");
+            await deskProc.WaitForExitAsync(ct).ConfigureAwait(false);
+            return deskProc.ExitCode;
+        }
+        catch (OperationCanceledException)
+        {
+            return 0;
+        }
+        finally
+        {
+            try { if (!gwProc.HasExited) gwProc.Kill(entireProcessTree: true); } catch { }
+        }
+    }
+
     private static int RunDoctor(string dataRoot, string workspace, AgentConfig config)
     {
         var kernelDll = AgentPaths.LocateKernelDll(config.KernelDllPath);
-        var packPath = AgentPaths.LocateExpertsPack(config.ExpertsPackPath);
+        var packPath = AgentPaths.LocateDefaultAgentPack(config.ExpertsPackPath);
         var toolHost = AgentPaths.LocateToolHostExecutable(config.ToolHostPath);
         var bunPath = ResolveBunExecutable();
         var tuiEntry = LocateTuiEntry();
@@ -249,42 +365,58 @@ public static class Program
         Console.WriteLine("LiuniumAgent Doctor:");
         Console.WriteLine($"  data_root:    {dataRoot}");
         Console.WriteLine($"  workspace:    {workspace}");
+        Console.WriteLine($"  default_mode: {config.DefaultMode}");
         Console.WriteLine($"  kernel_dll:   {kernelDll ?? "MISSING"}");
-        Console.WriteLine($"  experts_pack: {packPath ?? "MISSING"}");
+        Console.WriteLine($"  agent_pack:   {packPath ?? "MISSING"}");
         Console.WriteLine($"  tool_host:    {toolHost ?? "MISSING"}");
         Console.WriteLine($"  bun_runtime:  {bunPath ?? "MISSING"}");
         Console.WriteLine($"  tui_client:   {tuiEntry ?? "MISSING"}");
-        Console.WriteLine($"  sandbox:      {sandbox.Backend} ({sandbox.Status}) - {sandbox.Details}");
+        Console.WriteLine($"  sandbox:      {sandbox.Backend} (available={sandbox.Available}) - {sandbox.Details}");
 
-        return kernelDll is not null && packPath is not null && toolHost is not null && bunPath is not null && tuiEntry is not null ? 0 : 1;
+        return (kernelDll is not null && packPath is not null && toolHost is not null && bunPath is not null && tuiEntry is not null) ? 0 : 1;
     }
 
     private static string? ResolveBunExecutable()
     {
-        var homeBun = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".bun", "bin",
-            OperatingSystem.IsWindows() ? "bun.exe" : "bun");
-        if (File.Exists(homeBun)) return homeBun;
+        var envBun = Environment.GetEnvironmentVariable("BUN_BIN");
+        if (!string.IsNullOrWhiteSpace(envBun) && File.Exists(envBun))
+            return envBun;
 
-        var pathEnv = Environment.GetEnvironmentVariable("PATH") ?? string.Empty;
-        var exeName = OperatingSystem.IsWindows() ? "bun.exe" : "bun";
-        foreach (var dir in pathEnv.Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries))
+        foreach (var candidate in new[]
         {
-            var candidate = Path.Combine(dir, exeName);
+            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".bun", "bin", OperatingSystem.IsWindows() ? "bun.exe" : "bun"),
+            "/usr/local/bun/bin/bun",
+            "/opt/homebrew/bin/bun",
+            "/usr/local/bin/bun",
+            "/usr/bin/bun"
+        })
+        {
             if (File.Exists(candidate)) return candidate;
+        }
+
+        return null;
+    }
+
+    private static string? LocateRepoRoot()
+    {
+        foreach (var start in new[] { AppContext.BaseDirectory, Environment.CurrentDirectory })
+        {
+            for (var dir = new DirectoryInfo(start); dir is not null; dir = dir.Parent)
+            {
+                if (File.Exists(Path.Combine(dir.FullName, "LiuniumAgent.slnx")))
+                    return dir.FullName;
+            }
         }
         return null;
     }
 
     private static string? LocateTuiEntry()
     {
-        foreach (var start in new[] { AppContext.BaseDirectory, Environment.CurrentDirectory })
+        var root = LocateRepoRoot();
+        if (root is not null)
         {
-            for (var dir = new DirectoryInfo(start); dir is not null; dir = dir.Parent)
-            {
-                var candidate = Path.Combine(dir.FullName, "clients", "tui", "src", "index.tsx");
-                if (File.Exists(candidate))
-                    return Path.GetFullPath(candidate);
-            }
+            var p = Path.Combine(root, "clients", "tui", "src", "index.tsx");
+            if (File.Exists(p)) return Path.GetFullPath(p);
         }
         return null;
     }
@@ -301,12 +433,19 @@ public static class Program
 
     private static string? GetPositional(string[] args, int index)
     {
-        var count = 0;
+        var seen = 0;
         for (var i = 0; i < args.Length; i++)
         {
-            if (args[i].StartsWith('-')) { i++; continue; }
-            if (count == index) return args[i];
-            count++;
+            var arg = args[i];
+            if (arg.StartsWith('-'))
+            {
+                // Only skip the next token for known value-taking options.
+                if (arg is "--data-root" or "--workspace" or "--mode" or "--port" or "--prompt")
+                    i++;
+                continue;
+            }
+            if (seen == index) return arg;
+            seen++;
         }
         return null;
     }
@@ -314,27 +453,32 @@ public static class Program
     private static void PrintUsage()
     {
         Console.WriteLine("""
-        LiuniumAgent v0.1.0 — OpenCode-architecture client built on frozen Liunium v0.1.0
+            LiuniumAgent — Coding Agent Workbench (Desktop + OpenCode-grade TUI)
 
-        Usage:
-          liunium-agent [command] [options]
+            Usage:
+              liunium-agent [command] [options]
 
-        Commands:
-          chat                 Start kernel + local gateway + OpenTUI workspace (default)
-          gateway              Start kernel + loopback gateway API/SSE/PTY server only
-          run --prompt "..."   One-shot non-interactive execution
-          status               Print kernel health, tool-layer readiness & sandbox probe
-          doctor               Verify kernel DLL, experts pack, tool host, bun, TUI & sandbox
-          models               List configured model providers and routes
-          mode [slug]          List modes or set default (experts-core | experts-full)
-          approvals            List pending approvals persisted in SQLite
-          sessions             List sessions
+            Commands:
+              chat            Launch kernel + loopback gateway + OpenCode-grade TUI (default)
+              desktop         Launch kernel + TinadecGateway + Electron desktop app
+              gateway         Launch kernel + loopback gateway (headless JSON output)
+              run --prompt X  Run a single headless interaction and stream SSE events
+              status          Show health, readiness, model health, tool-layer & sandbox status
+              health          Show readiness receipt and ModelHealthRegistry circuit-breaker state
+              models          List provider templates, providers, routes & cooling health
+              providers       Alias of models
+              approvals       List pending approval requests
+              mode [slug]     List modes or set default mode (solo|team|plan|review)
+              sessions        List persisted sessions
+              migrate         Migrate legacy wish-planner/experts-core defaults to solo/coder
+              doctor          Verify kernel DLL, coding pack, tool host, bun, TUI & sandbox
+              help (-h)       Show this help message
 
-        Options:
-          --workspace <path>   Workspace root directory (default: cwd)
-          --data-root <path>   Persistent data directory (default: ~/.config/liunium-agent)
-          --mode <slug>        Agent mode (experts-core | experts-full)
-          --port <number>      Preferred kernel loopback port (default: auto)
-        """);
+            Options:
+              --workspace <dir>   Workspace root directory (default: current directory)
+              --data-root <dir>   Persistent data root (default: ~/.config/liunium-agent)
+              --mode <slug>       Mode slug override (solo|team|plan|review)
+              --port <n>          Preferred loopback kernel port
+            """);
     }
 }

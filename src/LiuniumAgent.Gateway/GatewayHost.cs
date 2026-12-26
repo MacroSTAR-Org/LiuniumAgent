@@ -116,6 +116,9 @@ public sealed class GatewayHost : IAsyncDisposable
             catch (InvalidDataException ex) { return Results.Json(new { code = "binary_file", message = ex.Message }, statusCode: 415); }
         });
 
+        app.MapGet("/client/v1/fs/symbols", (string? q, int? limit) =>
+            Results.Ok(fs.SearchSymbols(q, limit ?? 50)));
+
         // ── Read-only VCS Status, Diff & Pre-Approval Preview Diff ──────────────
 
         app.MapGet("/client/v1/vcs/status", async Task<IResult> (HttpContext ctx) =>

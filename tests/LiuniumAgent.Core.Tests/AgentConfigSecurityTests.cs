@@ -128,4 +128,98 @@ public sealed class AgentConfigSecurityTests : IDisposable
             Assert.Equal(UnixFileMode.UserRead | UnixFileMode.UserWrite, mode);
         }
     }
+
+    [Fact]
+    public void DefaultMode_IsSolo_AndLegacyWishPlannerModesMigrateToSolo()
+    {
+        Assert.Equal("solo", new AgentConfig().DefaultMode);
+
+        foreach (var legacy in new[] { "experts-core", "experts-full" })
+        {
+            var cfgPath = AgentPaths.ConfigFile(_dataRoot);
+            File.WriteAllText(cfgPath, $$"""
+            {
+              "default_mode": "{{legacy}}"
+            }
+            """);
+            var loaded = AgentConfig.Load(_dataRoot);
+            Assert.Equal("solo", loaded.DefaultMode);
+            var saved = File.ReadAllText(cfgPath);
+            Assert.Contains("\"solo\"", saved, StringComparison.Ordinal);
+            Assert.DoesNotContain(legacy, saved, StringComparison.OrdinalIgnoreCase);
+        }
+    }
+
+    [Fact]
+    public void Providers_PersistSecretsIn0600CredentialsDir_AndScrubLegacyPlaintext()
+    {
+        const string openaiSecret = "sk-openai-multi-provider-secret-1111";
+        const string anthropicSecret = "sk-ant-legacy-secret-2222";
+        var cfg = new AgentConfig
+        {
+            Providers =
+            [
+                new ProviderProfileConfig
+                {
+                    Id = "openai-main",
+                    DisplayName = "OpenAI Main",
+                    Driver = "openai",
+                    Protocol = "openai-responses",
+                    BaseUrl = "https://api.openai.com/v1",
+                    Models = ["gpt-5", "gpt-4.1"],
+                    DefaultVariant = "high",
+                    TimeoutSeconds = 90,
+                    Headers = new Dictionary<string, string> { ["X-Custom"] = "1" },
+                    ApiKey = openaiSecret
+                }
+            ]
+        };
+
+        cfg.Save(_dataRoot);
+
+        var configPath = AgentPaths.ConfigFile(_dataRoot);
+        var json = File.ReadAllText(configPath);
+        Assert.DoesNotContain(openaiSecret, json, StringComparison.Ordinal);
+        Assert.DoesNotContain("\"api_key\"", json, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("\"credential_ref\": \"openai-main\"", json, StringComparison.Ordinal);
+
+        var credPath = AgentConfig.ProviderSecretPath(_dataRoot, "openai-main");
+        Assert.True(File.Exists(credPath));
+        Assert.Equal(openaiSecret, File.ReadAllText(credPath).Trim());
+        if (!OperatingSystem.IsWindows())
+        {
+            Assert.Equal(UnixFileMode.UserRead | UnixFileMode.UserWrite, File.GetUnixFileMode(credPath));
+            Assert.Equal(
+                UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute,
+                File.GetUnixFileMode(AgentPaths.CredentialsDirectory(_dataRoot)));
+        }
+
+        // Now inject a legacy plaintext api_key inside providers[] and verify Load scrubs it into credentials/.
+        File.WriteAllText(configPath, $$"""
+        {
+          "default_mode": "experts-full",
+          "providers": [
+            {
+              "id": "anthropic-backup",
+              "display_name": "Anthropic Backup",
+              "driver": "anthropic",
+              "protocol": "anthropic-messages",
+              "api_key": "{{anthropicSecret}}"
+            }
+          ]
+        }
+        """);
+
+        var reloaded = AgentConfig.Load(_dataRoot);
+        Assert.Equal("solo", reloaded.DefaultMode);
+        var scrubbed = File.ReadAllText(configPath);
+        Assert.DoesNotContain(anthropicSecret, scrubbed, StringComparison.Ordinal);
+        Assert.DoesNotContain("\"api_key\"", scrubbed, StringComparison.OrdinalIgnoreCase);
+        Assert.Equal(anthropicSecret, AgentConfig.ResolveProviderApiKey(_dataRoot, reloaded.Providers[0]));
+
+        var antPath = AgentConfig.ProviderSecretPath(_dataRoot, reloaded.Providers[0].CredentialRef!);
+        Assert.True(File.Exists(antPath));
+        if (!OperatingSystem.IsWindows())
+            Assert.Equal(UnixFileMode.UserRead | UnixFileMode.UserWrite, File.GetUnixFileMode(antPath));
+    }
 }

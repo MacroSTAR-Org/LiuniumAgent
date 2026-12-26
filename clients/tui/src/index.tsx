@@ -6,7 +6,7 @@ import { createAppStore } from "./context/store";
 const gatewayUrl = process.env.LIUNIUM_GATEWAY_URL ?? "http://127.0.0.1:5000";
 const gatewayToken = process.env.LIUNIUM_GATEWAY_TOKEN;
 const workspace = process.env.LIUNIUM_WORKSPACE ?? process.cwd();
-const mode = process.env.LIUNIUM_MODE ?? "experts-core";
+const mode = process.env.LIUNIUM_MODE ?? "solo";
 
 const client = new LiuniumClient({
   baseUrl: gatewayUrl,

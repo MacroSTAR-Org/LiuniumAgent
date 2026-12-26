@@ -1,0 +1,534 @@
+@import "./micro-motion.css";
+
+/* ===================================================================
+   UNIFIED SYMMETRIC PAGE TRANSITION & MOTION SYSTEM
+   Covers all 4 primary routes: Home (/), Space (/space),
+   Companion Center (/companion-center), and Settings (/settings).
+====================================================================
+
+DESIGN PRINCIPLES (Apple HIG / Material Design 3 / T3 Code):
+1. Background layer ALWAYS outside transitions (App.vue)
+2. Only opacity + transform on animated leaf roots — NO color/background
+3. Parent wrapper chain MUST NEVER have transform above backdrop-filter children!
+   Containers holding nested blur children animate opacity ONLY.
+4. Tightened asymmetric timing:
+   - Exit is fast & decisive: 180ms total budget, ease-in var(--ease-exit)
+   - Enter decelerates crisply: 240ms per island + 28ms stagger, var(--ease-snappy)
+5. Settled (.route-idle) clears animation, transform & will-change so zero
+   transform stacking contexts remain on resting islands.
+==================================================================== */
+
+:root {
+  --motion-enter-duration: 380ms;
+  --motion-enter-ease: var(--ease-spring-soft, cubic-bezier(0.16, 1, 0.3, 1));
+  --motion-exit-duration: var(--duration-pop, 180ms);
+  --motion-exit-ease: var(--ease-exit, cubic-bezier(0.4, 0, 1, 1));
+  --motion-stagger-step: 55ms;
+}
+
+/* ----------------------------------------------------------------------------
+   1. HOME PAGE (/) — Staggered Column Stack Rise / Exit
+   Wrapper: .home-page-container (.home-preparing/.home-entering/.home-exiting
+   and unified .route-preparing/.route-entering/.route-exiting).
+   Animated roots: .uie-stack and .uie-column-rail.
+   ---------------------------------------------------------------------------- */
+
+/* Let .uie-column-clip overflow during transitions so rising/exiting stacks
+   are not sliced at column bounds (.uie-canvas still clips at window edge). */
+.home-page-container:is(
+  .home-preparing,
+  .home-entering,
+  .home-exiting,
+  .route-preparing,
+  .route-entering,
+  .route-exiting
+) .uie-column-clip {
+  overflow: visible !important;
+}
+
+@keyframes home-up-exit {
+  from {
+    transform: translateY(0) scale(1);
+    opacity: 1;
+  }
+  to {
+    transform: translateY(-14px) scale(0.985);
+    opacity: 0;
+  }
+}
+
+/* 140ms + 0/18/36ms stagger completes all 3 columns cleanly within 180ms. */
+.home-page-container:is(.home-exiting, .route-exiting) :is(.uie-stack, .uie-column-rail) {
+  will-change: transform, opacity;
+  pointer-events: none;
+  animation: home-up-exit calc(var(--motion-exit-duration) - 40ms) var(--motion-exit-ease) forwards;
+}
+
+.home-page-container:is(.home-exiting, .route-exiting) .uie-column:nth-child(1) :is(.uie-stack, .uie-column-rail) {
+  animation-delay: 0ms;
+}
+.home-page-container:is(.home-exiting, .route-exiting) .uie-column:nth-child(2) :is(.uie-stack, .uie-column-rail) {
+  animation-delay: 18ms;
+}
+.home-page-container:is(.home-exiting, .route-exiting) .uie-column:nth-child(3) :is(.uie-stack, .uie-column-rail) {
+  animation-delay: 36ms;
+}
+
+@keyframes home-up-enter {
+  from {
+    transform: translateY(38px) scale(0.965);
+    opacity: 0;
+  }
+  to {
+    transform: translateY(0) scale(1);
+    opacity: 1;
+  }
+}
+
+.home-page-container:is(.home-preparing, .route-preparing) :is(.uie-stack, .uie-column-rail) {
+  will-change: transform, opacity;
+  transform: translateY(38px) scale(0.965);
+  opacity: 0;
+  pointer-events: none;
+  transition: none;
+}
+
+.home-page-container:is(.home-entering, .route-entering) :is(.uie-stack, .uie-column-rail) {
+  will-change: transform, opacity;
+  animation: home-up-enter var(--motion-enter-duration) var(--motion-enter-ease) both;
+}
+
+.home-page-container:is(.home-entering, .route-entering) .uie-column:nth-child(1) :is(.uie-stack, .uie-column-rail) {
+  animation-delay: 0ms;
+}
+.home-page-container:is(.home-entering, .route-entering) .uie-column:nth-child(1) .uie-stack ~ .uie-stack {
+  animation-delay: 35ms;
+}
+.home-page-container:is(.home-entering, .route-entering) .uie-column:nth-child(2) :is(.uie-stack, .uie-column-rail) {
+  animation-delay: var(--motion-stagger-step);
+}
+.home-page-container:is(.home-entering, .route-entering) .uie-column:nth-child(2) .uie-stack ~ .uie-stack {
+  animation-delay: calc(var(--motion-stagger-step) + 35ms);
+}
+.home-page-container:is(.home-entering, .route-entering) .uie-column:nth-child(3) :is(.uie-stack, .uie-column-rail) {
+  animation-delay: calc(var(--motion-stagger-step) * 2);
+}
+.home-page-container:is(.home-entering, .route-entering) .uie-column:nth-child(3) .uie-stack ~ .uie-stack {
+  animation-delay: calc(var(--motion-stagger-step) * 2 + 35ms);
+}
+
+.home-page-container.route-idle:not(.home-preparing):not(.home-entering):not(.home-exiting) :is(.uie-stack, .uie-column-rail) {
+  animation: none;
+  transform: none;
+  will-change: auto;
+}
+
+/* ----------------------------------------------------------------------------
+   2. COMPANION CENTER (/companion-center) — 3-Island Staggered Choreography
+   Wrapper: .companion-center-page (NEVER transformed).
+   Animated roots ONLY:
+   .companion-center-rail, .companion-thread, .companion-dock.
+   ---------------------------------------------------------------------------- */
+
+.companion-center-page:is(.route-preparing, .route-entering, .route-exiting) :is(.companion-center-shell, .companion-center-body) {
+  overflow: visible !important;
+}
+
+@keyframes companion-island-enter {
+  from {
+    transform: translateY(32px) scale(0.97);
+    opacity: 0;
+  }
+  to {
+    transform: translateY(0) scale(1);
+    opacity: 1;
+  }
+}
+
+@keyframes companion-island-exit {
+  from {
+    transform: translateY(0) scale(1);
+    opacity: 1;
+  }
+  to {
+    transform: translateY(-14px) scale(0.985);
+    opacity: 0;
+  }
+}
+
+.companion-center-page.route-preparing :is(.companion-center-rail, .companion-thread, .companion-dock) {
+  will-change: transform, opacity;
+  transform: translateY(32px) scale(0.97);
+  opacity: 0;
+  pointer-events: none;
+  transition: none;
+}
+
+.companion-center-page.route-entering :is(.companion-center-rail, .companion-thread, .companion-dock) {
+  will-change: transform, opacity;
+  animation: companion-island-enter var(--motion-enter-duration) var(--motion-enter-ease) both;
+}
+
+.companion-center-page.route-entering .companion-center-rail {
+  animation-delay: 0ms;
+}
+.companion-center-page.route-entering .companion-thread {
+  animation-delay: var(--motion-stagger-step);
+}
+.companion-center-page.route-entering .companion-dock {
+  animation-delay: calc(var(--motion-stagger-step) * 2);
+}
+
+.companion-center-page.route-exiting :is(.companion-center-rail, .companion-thread, .companion-dock) {
+  will-change: transform, opacity;
+  pointer-events: none;
+  animation: companion-island-exit calc(var(--motion-exit-duration) - 40ms) var(--motion-exit-ease) forwards;
+}
+
+.companion-center-page.route-exiting .companion-center-rail {
+  animation-delay: 0ms;
+}
+.companion-center-page.route-exiting .companion-thread {
+  animation-delay: 18ms;
+}
+.companion-center-page.route-exiting .companion-dock {
+  animation-delay: 36ms;
+}
+
+.companion-center-page.route-idle :is(.companion-center-rail, .companion-thread, .companion-dock) {
+  animation: none;
+  transform: none;
+  will-change: auto;
+}
+
+/* ----------------------------------------------------------------------------
+   3. SPATIAL VIEW (/space) — Spatial Canvas, HUD Bars & Leaf Islands
+   Wrapper chain (.spatial-page, .shell, .uie-canvas, .uie-space-stage,
+   .space-surface, .space-flow-area, .space-composer-dock) NEVER carries
+   transform so backdrop-filter works on every glass island!
+   Islands that host nested blur popovers (.space-island, .composer-box)
+   animate opacity ONLY so zero transform ancestor ever sits above blur.
+   ---------------------------------------------------------------------------- */
+
+.spatial-page:is(.route-preparing, .route-entering, .route-exiting) .uie-column-clip {
+  overflow: visible !important;
+}
+
+@keyframes space-island-enter {
+  from {
+    transform: translateY(28px) scale(0.97);
+    opacity: 0;
+  }
+  to {
+    transform: translateY(0) scale(1);
+    opacity: 1;
+  }
+}
+
+@keyframes space-island-exit {
+  from {
+    transform: translateY(0) scale(1);
+    opacity: 1;
+  }
+  to {
+    transform: translateY(-12px) scale(0.985);
+    opacity: 0;
+  }
+}
+
+@keyframes space-card-enter {
+  from {
+    transform: translateY(24px) scale(0.97);
+    opacity: 0;
+  }
+  to {
+    transform: translateY(0) scale(1);
+    opacity: 1;
+  }
+}
+
+@keyframes space-card-exit {
+  from {
+    transform: translateY(0) scale(1);
+    opacity: 1;
+  }
+  to {
+    transform: translateY(-10px) scale(0.98);
+    opacity: 0;
+  }
+}
+
+@keyframes space-fade-enter {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes space-fade-exit {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
+
+/* Spatial preparing state */
+.spatial-page.route-preparing :is(.uie-stack, .uie-column-rail) {
+  will-change: transform, opacity;
+  transform: translateY(28px) scale(0.97);
+  opacity: 0;
+  pointer-events: none;
+  transition: none;
+}
+
+.spatial-page.route-preparing :is(
+  .space-island,
+  .space-goal-controls,
+  .space-controls,
+  .space-data-status,
+  .space-inspector,
+  .space-layers-drawer,
+  .space-composer-pill,
+  .space-index-button,
+  .space-composer-dock .composer-box
+) {
+  opacity: 0;
+  pointer-events: none;
+  transition: none;
+}
+
+.spatial-page.route-preparing .space-flow-area .spatial-work-card {
+  will-change: transform, opacity;
+  transform: translateY(24px) scale(0.97);
+  opacity: 0;
+  pointer-events: none;
+  transition: none;
+}
+
+.spatial-page.route-preparing .space-flow-area :is(.vue-flow__background, .vue-flow__edges) {
+  opacity: 0;
+}
+
+/* Spatial entering state */
+.spatial-page.route-entering :is(.uie-stack, .uie-column-rail) {
+  will-change: transform, opacity;
+  animation: space-island-enter var(--motion-enter-duration) var(--motion-enter-ease) both;
+  animation-delay: 0ms;
+}
+
+.spatial-page.route-entering :is(.space-island, .space-goal-controls, .space-controls, .space-data-status) {
+  animation: space-fade-enter var(--motion-enter-duration) var(--motion-enter-ease) both;
+  animation-delay: 16ms;
+}
+
+.spatial-page.route-entering .space-flow-area :is(.vue-flow__background, .vue-flow__edges) {
+  animation: space-fade-enter var(--motion-enter-duration) var(--motion-enter-ease) both;
+  animation-delay: 16ms;
+}
+
+.spatial-page.route-entering .space-flow-area .spatial-work-card {
+  will-change: transform, opacity;
+  animation: space-card-enter var(--motion-enter-duration) var(--motion-enter-ease) both;
+  animation-delay: var(--motion-stagger-step);
+}
+
+.spatial-page.route-entering :is(.space-inspector, .space-layers-drawer) {
+  animation: space-fade-enter var(--motion-enter-duration) var(--motion-enter-ease) both;
+  animation-delay: 40ms;
+}
+
+.spatial-page.route-entering :is(.space-composer-pill, .space-index-button, .space-composer-dock .composer-box) {
+  animation: space-fade-enter var(--motion-enter-duration) var(--motion-enter-ease) both;
+  animation-delay: calc(var(--motion-stagger-step) * 2);
+}
+
+/* Spatial exiting state (completes cleanly within 180ms) */
+.spatial-page.route-exiting :is(.uie-stack, .uie-column-rail) {
+  will-change: transform, opacity;
+  pointer-events: none;
+  animation: space-island-exit calc(var(--motion-exit-duration) - 40ms) var(--motion-exit-ease) forwards;
+  animation-delay: 0ms;
+}
+
+.spatial-page.route-exiting :is(.space-island, .space-goal-controls, .space-controls, .space-data-status) {
+  pointer-events: none;
+  animation: space-fade-exit calc(var(--motion-exit-duration) - 40ms) var(--motion-exit-ease) forwards;
+  animation-delay: 12ms;
+}
+
+.spatial-page.route-exiting .space-flow-area :is(.vue-flow__background, .vue-flow__edges) {
+  animation: space-fade-exit calc(var(--motion-exit-duration) - 40ms) var(--motion-exit-ease) forwards;
+  animation-delay: 12ms;
+}
+
+.spatial-page.route-exiting .space-flow-area .spatial-work-card {
+  will-change: transform, opacity;
+  pointer-events: none;
+  animation: space-card-exit calc(var(--motion-exit-duration) - 40ms) var(--motion-exit-ease) forwards;
+  animation-delay: 18ms;
+}
+
+.spatial-page.route-exiting :is(.space-inspector, .space-layers-drawer) {
+  pointer-events: none;
+  animation: space-fade-exit calc(var(--motion-exit-duration) - 40ms) var(--motion-exit-ease) forwards;
+  animation-delay: 22ms;
+}
+
+.spatial-page.route-exiting :is(.space-composer-pill, .space-index-button, .space-composer-dock .composer-box) {
+  pointer-events: none;
+  animation: space-fade-exit calc(var(--motion-exit-duration) - 40ms) var(--motion-exit-ease) forwards;
+  animation-delay: 36ms;
+}
+
+.spatial-page.route-idle :is(
+  .uie-stack,
+  .uie-column-rail,
+  .space-island,
+  .space-inspector,
+  .space-layers-drawer,
+  .space-composer-pill,
+  .space-index-button
+),
+.spatial-page.route-idle .space-composer-dock .composer-box {
+  animation: none;
+  will-change: auto;
+}
+
+/* ----------------------------------------------------------------------------
+   4. SETTINGS PAGE (/settings) — Harmonized Dual-Island Motion Hooks
+   Keyframes (settings-nav-enter/exit, settings-content-enter/exit) live in
+   settings.css. These hooks synchronize Settings timing with :root motion
+   tokens and clear fill-mode/will-change once settled (.route-idle) so nested
+   backdrop-filter cards inside .settings-content sample cleanly.
+   ---------------------------------------------------------------------------- */
+
+.settings-page:is(.route-preparing, .route-entering) .settings-nav {
+  animation-duration: var(--motion-enter-duration);
+  animation-timing-function: var(--motion-enter-ease);
+  animation-delay: 0ms;
+}
+
+.settings-page:is(.route-preparing, .route-entering) :is(.settings-content, .settings-main) {
+  animation-duration: var(--motion-enter-duration);
+  animation-timing-function: var(--motion-enter-ease);
+  animation-delay: var(--motion-stagger-step);
+}
+
+.settings-page.route-idle :is(.settings-nav, .settings-content, .settings-main) {
+  animation: none;
+  will-change: auto;
+}
+
+.settings-page.route-exiting .settings-nav {
+  pointer-events: none;
+  animation-duration: calc(var(--motion-exit-duration) - 25ms);
+  animation-timing-function: var(--motion-exit-ease);
+  animation-delay: 0ms;
+}
+
+.settings-page.route-exiting :is(.settings-content, .settings-main) {
+  pointer-events: none;
+  animation-duration: calc(var(--motion-exit-duration) - 25ms);
+  animation-timing-function: var(--motion-exit-ease);
+  animation-delay: 22ms;
+}
+
+/* ----------------------------------------------------------------------------
+   5. REDUCED MOTION ACCESSIBILITY — Instant Zero-Motion Bypass
+   ---------------------------------------------------------------------------- */
+
+:root[data-reduced-motion='true'] {
+  --motion-enter-duration: 0ms;
+  --motion-exit-duration: 0ms;
+  --motion-stagger-step: 0ms;
+}
+
+:root[data-reduced-motion='true'] .home-page-container:is(.home-preparing, .route-preparing) :is(.uie-stack, .uie-column-rail),
+:root[data-reduced-motion='true'] .home-page-container:is(.home-entering, .route-entering, .home-exiting, .route-exiting) :is(.uie-stack, .uie-column-rail),
+:root[data-reduced-motion='true'] .companion-center-page:is(.route-preparing, .route-entering, .route-exiting) :is(.companion-center-rail, .companion-thread, .companion-dock),
+:root[data-reduced-motion='true'] .spatial-page:is(.route-preparing, .route-entering, .route-exiting) :is(
+  .uie-stack,
+  .uie-column-rail,
+  .space-island,
+  .space-goal-controls,
+  .space-controls,
+  .space-data-status,
+  .space-inspector,
+  .space-layers-drawer,
+  .space-detail,
+  .space-plan-drawer,
+  .space-hide-terminal,
+  .space-composer-pill,
+  .space-index-button
+),
+:root[data-reduced-motion='true'] .spatial-page:is(.route-preparing, .route-entering, .route-exiting) .space-flow-area :is(
+  .spatial-work-card,
+  .vue-flow__background,
+  .vue-flow__edges
+),
+:root[data-reduced-motion='true'] .spatial-page:is(.route-preparing, .route-entering, .route-exiting) .space-composer-dock .composer-box,
+:root[data-reduced-motion='true'] .settings-page:is(.route-preparing, .route-entering, .route-exiting) :is(.settings-nav, .settings-content, .settings-main) {
+  animation: none !important;
+  transition: none !important;
+  transform: none !important;
+  opacity: 1 !important;
+  will-change: auto !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root:not([data-reduced-motion='false']) {
+    --motion-enter-duration: 0ms;
+    --motion-exit-duration: 0ms;
+    --motion-stagger-step: 0ms;
+  }
+
+  :root:not([data-reduced-motion='false']) .home-page-container:is(.home-preparing, .route-preparing) :is(.uie-stack, .uie-column-rail),
+  :root:not([data-reduced-motion='false']) .home-page-container:is(.home-entering, .route-entering, .home-exiting, .route-exiting) :is(.uie-stack, .uie-column-rail),
+  :root:not([data-reduced-motion='false']) .companion-center-page:is(.route-preparing, .route-entering, .route-exiting) :is(.companion-center-rail, .companion-thread, .companion-dock),
+  :root:not([data-reduced-motion='false']) .spatial-page:is(.route-preparing, .route-entering, .route-exiting) :is(
+    .uie-stack,
+    .uie-column-rail,
+    .space-island,
+    .space-goal-controls,
+    .space-controls,
+    .space-data-status,
+    .space-inspector,
+    .space-layers-drawer,
+    .space-detail,
+    .space-plan-drawer,
+    .space-hide-terminal,
+    .space-composer-pill,
+    .space-index-button
+  ),
+  :root:not([data-reduced-motion='false']) .spatial-page:is(.route-preparing, .route-entering, .route-exiting) .space-flow-area :is(
+    .spatial-work-card,
+    .vue-flow__background,
+    .vue-flow__edges
+  ),
+  :root:not([data-reduced-motion='false']) .spatial-page:is(.route-preparing, .route-entering, .route-exiting) .space-composer-dock .composer-box,
+  :root:not([data-reduced-motion='false']) .settings-page:is(.route-preparing, .route-entering, .route-exiting) :is(.settings-nav, .settings-content, .settings-main) {
+    animation: none !important;
+    transition: none !important;
+    transform: none !important;
+    opacity: 1 !important;
+    will-change: auto !important;
+  }
+
+  :root:not([data-reduced-motion='false'])::view-transition-old(root),
+  :root:not([data-reduced-motion='false'])::view-transition-new(root) {
+    animation: none !important;
+  }
+}
+
+/* ----------------------------------------------------------------------------
+   VIEW TRANSITIONS API OPTIMIZATION
+   ---------------------------------------------------------------------------- */
+
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation-timing-function: var(--motion-enter-ease);
+}

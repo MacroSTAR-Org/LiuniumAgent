@@ -1,165 +1,88 @@
 import { For, Show, createMemo } from "solid-js";
-import type { ExpertInstance } from "@liunium/client";
+import { formatFailoverReason, formatHealthEntryLine } from "@liunium/client";
 import { useStore } from "../context/store";
-import { theme } from "../theme";
+import { useTheme } from "../context/theme";
+import { truncateEnd } from "../util/layout";
 
-function statusIcon(status?: string): { glyph: string; color: string } {
-  const s = (status ?? "idle").toLowerCase();
-  if (s.includes("running") || s.includes("active")) return { glyph: "●", color: theme.cyan };
-  if (s.includes("approval") || s.includes("await")) return { glyph: "⏳", color: theme.yellow };
-  if (s.includes("done") || s.includes("completed") || s.includes("settled")) return { glyph: "✓", color: theme.green };
-  if (s.includes("fail") || s.includes("error")) return { glyph: "✕", color: theme.red };
-  return { glyph: "○", color: theme.textDim };
+export interface SidebarProps {
+  width: number;
+  height?: number;
+  focused?: boolean;
 }
 
-/**
- * OpenCode-inspired slot sidebar displaying Session/Mode header, Experts & Subagents live state,
- * Team Plan progress, Model Route health/cooldown status, MCP & Sandbox readiness, and Approvals badge.
- */
-export function Sidebar(props: { focused?: boolean; width?: number }) {
+export function Sidebar(props: SidebarProps) {
   const store = useStore();
-  const s = () => store.state;
-  const width = createMemo(() => props.width ?? 34);
+  const { tokens } = useTheme();
+  const innerW = createMemo(() => Math.max(18, props.width - 4));
 
-  const defaultRoster = createMemo(() =>
-    s().mode === "experts-full"
-      ? ["wish-planner", "coordinator", "researcher", "architect", "designer", "coder", "refactorer", "integrator", "reviewer", "doc-writer"]
-      : ["wish-planner", "coordinator", "designer", "coder", "reviewer"],
-  );
-
-  const expertRows = createMemo<ExpertInstance[]>(() => {
-    const active = s().experts;
-    if (active.length > 0) return active;
-    return defaultRoster().map((slug) => ({
-      handle: slug,
-      agent_slug: slug,
-      status: "idle",
-      generation_depth: slug === "coordinator" || slug === "wish-planner" ? 0 : 1,
-    }));
-  });
-
-  const planDone = createMemo(() =>
-    s().teamPlan.filter((t) => (t.status ?? "").toLowerCase() === "completed" || (t.status ?? "").toLowerCase() === "done").length,
-  );
+  const healthEntries = createMemo(() => store.state.modelHealthSnapshot?.entries ?? []);
+  const failovers = createMemo(() => store.state.modelHealthSnapshot?.recent_failovers ?? []);
 
   return (
     <box
       flexDirection="column"
-      width={width()}
-      height="100%"
-      backgroundColor={theme.surface}
-      border={["left"]}
-      borderColor={props.focused ? theme.borderFocused : theme.border}
+      width={props.width}
+      height={props.height ?? "100%"}
+      backgroundColor={tokens().bgPanel}
+      border
+      borderColor={props.focused ? tokens().borderActive : tokens().border}
       paddingLeft={1}
       paddingRight={1}
-      paddingTop={1}
-      gap={1}
     >
-      {/* Slot: Session & Mode Header */}
-      <box flexDirection="column">
-        <text fg={theme.text}>
-          <b>{s().mode}</b>
-        </text>
-        <text fg={theme.textMuted}>
-          {`Run: ${s().runStatus}${s().vcs.branch ? ` · ⎇ ${s().vcs.branch}` : ""}`}
-        </text>
-        <Show when={s().selectedExpertHandle}>
-          <text fg={theme.magenta}>{`Filter: @${s().selectedExpertHandle} ([Esc] clear)`}</text>
-        </Show>
-      </box>
+      <text fg={tokens().accent}>SESSION CONTEXT</text>
+      <text fg={tokens().fg}>{truncateEnd(`mode: ${store.state.mode} · agent: ${store.state.activeAgentSlug}`, innerW())}</text>
+      <text fg={tokens().fgMuted}>{truncateEnd(`branch: ${store.state.vcs.branch ?? "none"} (${store.state.vcs.changes.length} mod)`, innerW())}</text>
+      <text fg={tokens().fgMuted}>{truncateEnd(`tools: ${store.state.toolReadiness?.tool_count ?? 0} · skills: ${store.state.skills.length} · mcp: ${store.state.mcpServers.length}`, innerW())}</text>
 
-      {/* Slot: Experts & Subagents Live Tree */}
-      <box flexDirection="column" flexGrow={1}>
-        <text fg={theme.accent}>
-          <b>{`EXPERTS / SUBAGENTS (${expertRows().length})`}</b>
-        </text>
-        <scrollbox flexGrow={1}>
-          <For each={expertRows()}>
-            {(exp) => {
-              const handle = () => exp.handle ?? exp.agent_slug ?? "expert";
-              const icon = createMemo(() => statusIcon(exp.status));
-              const selected = () => s().selectedExpertHandle === handle();
-              const indent = () => ((exp.generation_depth ?? 0) > 0 ? "  " : "");
-              const scopeText = () => {
-                if (!exp.write_scope) return "";
-                return Array.isArray(exp.write_scope) ? exp.write_scope.join(",") : String(exp.write_scope);
-              };
-              return (
-                <box
-                  flexDirection="column"
-                  backgroundColor={selected() ? theme.accentBg : undefined}
-                  onMouseUp={() => store.selectExpert(selected() ? null : handle())}
-                >
-                  <text fg={selected() ? theme.text : icon().color}>
-                    {`${indent()}${icon().glyph} @${handle()} `}
-                    <span style={{ fg: theme.textDim }}>{exp.status ?? "idle"}</span>
-                  </text>
-                  <Show when={exp.current_tool || scopeText()}>
-                    <text fg={theme.textDim}>
-                      {`${indent()}  ${exp.current_tool ? `tool:${exp.current_tool}` : ""}${scopeText() ? ` [${scopeText()}]` : ""}`.slice(0, width() - 4)}
-                    </text>
-                  </Show>
-                </box>
-              );
-            }}
-          </For>
-        </scrollbox>
-      </box>
-
-      {/* Slot: Team Plan Progress */}
-      <Show when={s().teamPlan.length > 0}>
-        <box flexDirection="column">
-          <text fg={theme.green}>
-            <b>{`PLAN (${planDone()}/${s().teamPlan.length})`}</b>
-          </text>
-          <For each={s().teamPlan.slice(0, 6)}>
-            {(step) => {
-              const done = () => {
-                const st = (step.status ?? "").toLowerCase();
-                return st === "completed" || st === "done";
-              };
-              return (
-                <text fg={done() ? theme.green : theme.textMuted}>
-                  {`${done() ? "✓" : "·"} ${(step.title ?? step.task_key ?? "task").slice(0, width() - 6)}`}
-                </text>
-              );
-            }}
-          </For>
-        </box>
+      <box height={1} />
+      <text fg={tokens().accent}>EXPERTS / SUBAGENTS</text>
+      <Show
+        when={store.state.experts.length > 0}
+        fallback={<text fg={tokens().fgMuted}>solo/coder active (no subagents)</text>}
+      >
+        <For each={store.state.experts.slice(0, 5)}>
+          {(exp) => (
+            <text fg={exp.status === "running" ? tokens().success : tokens().fgMuted}>
+              {truncateEnd(`@${exp.handle ?? exp.agent_slug} [${exp.status ?? "idle"}]`, innerW())}
+            </text>
+          )}
+        </For>
       </Show>
 
-      {/* Slot: Model Health & Failover Status */}
-      <box flexDirection="column">
-        <text fg={theme.yellow}>
-          <b>MODELS & HEALTH</b>
-        </text>
-        <Show
-          when={s().modelHealth.length > 0}
-          fallback={
-            <text fg={theme.textDim}>
-              {`${s().providers.length} provider(s) · ${s().routes.length} route(s)`}
-            </text>
-          }
-        >
-          <For each={s().modelHealth.slice(0, 4)}>
-            {(h) => (
-              <text fg={h.status === "cooling" ? theme.red : h.status === "failed" ? theme.yellow : theme.green}>
-                {`${h.status === "cooling" ? "❄" : h.status === "failed" ? "!" : "●"} ${h.model} [${h.status.toUpperCase()}]`}
+      <box height={1} />
+      <text fg={tokens().accent}>MODEL HEALTH (LIVE)</text>
+      <Show
+        when={healthEntries().length > 0}
+        fallback={<text fg={tokens().success}>● All providers healthy</text>}
+      >
+        <For each={healthEntries().slice(0, 5)}>
+          {(entry) => (
+            <box flexDirection="column" width="100%">
+              <text fg={tokens().fg}>
+                {truncateEnd(`${entry.model} [${entry.protocol ?? "openai-chat"}]`, innerW())}
               </text>
-            )}
-          </For>
-        </Show>
-      </box>
+              <text fg={entry.is_cooling ? tokens().error : entry.status === "degraded" ? tokens().warning : tokens().success}>
+                {truncateEnd(
+                  entry.is_cooling
+                    ? `  COOLING ${entry.remaining_cooldown_seconds}s (${entry.consecutive_failures}/${entry.failure_threshold})${entry.last_category ? ` ${entry.last_category}` : ""}`
+                    : `  ${(entry.status ?? "healthy").toUpperCase()} (${entry.consecutive_failures}/${entry.failure_threshold})`,
+                  innerW(),
+                )}
+              </text>
+            </box>
+          )}
+        </For>
+      </Show>
 
-      {/* Slot: Pending Approvals, MCP & ToolHost */}
-      <box flexDirection="column" border={["top"]} borderColor={theme.border} paddingTop={0}>
-        <text fg={s().approvals.length > 0 ? theme.yellow : theme.textMuted}>
-          {`Approvals: ${s().approvals.length} pending`}
-        </text>
-        <text fg={theme.textDim}>
-          {`Tools: ${s().toolReadiness?.tool_count ?? 0} (${s().toolReadiness?.status ?? "?"}) · MCP: ${s().mcpServers.length}`}
-        </text>
-      </box>
+      <Show when={failovers().length > 0}>
+        <box height={1} />
+        <text fg={tokens().warning}>RECENT FAILOVERS</text>
+        <For each={failovers().slice(0, 3)}>
+          {(evt) => (
+            <text fg={tokens().fgMuted}>{truncateEnd(formatFailoverReason(evt), innerW())}</text>
+          )}
+        </For>
+      </Show>
     </box>
   );
 }

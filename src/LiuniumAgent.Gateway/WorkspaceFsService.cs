@@ -419,4 +419,65 @@ public sealed class WorkspaceFsService
         ".html" => "html",
         _ => "text"
     };
+
+    private static readonly System.Text.RegularExpressions.Regex SymbolRegex = new(
+        @"^\s*(?:export\s+)?(?:public\s+|private\s+|protected\s+|internal\s+)?(?:async\s+|static\s+|sealed\s+|abstract\s+|default\s+)*(?:class|interface|struct|record|enum|function|def|fn|type|const)\s+([A-Za-z_][A-Za-z0-9_]*)",
+        System.Text.RegularExpressions.RegexOptions.Compiled);
+
+    private static readonly HashSet<string> SourceExtensions = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ".cs", ".ts", ".tsx", ".js", ".jsx", ".mts", ".mjs", ".py", ".go", ".rs", ".java", ".vue"
+    };
+
+    public object SearchSymbols(string? query, int limit = 50)
+    {
+        limit = Math.Clamp(limit, 1, 200);
+        var q = (query ?? string.Empty).Trim().ToLowerInvariant();
+        var results = new List<(object Item, int Score)>();
+        var files = Search("", 400, new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)).Matches;
+
+        foreach (var file in files)
+        {
+            if (file.Kind != "file") continue;
+            if (!SourceExtensions.Contains(Path.GetExtension(file.Path))) continue;
+            try
+            {
+                var full = _guard.ResolveReadPath(file.Path);
+                if (!File.Exists(full) || new FileInfo(full).Length > 256 * 1024) continue;
+                var lineNo = 0;
+                foreach (var line in File.ReadLines(full))
+                {
+                    lineNo++;
+                    if (lineNo > 1200) break;
+                    var m = SymbolRegex.Match(line);
+                    if (!m.Success) continue;
+                    var symName = m.Groups[1].Value;
+                    var score = string.IsNullOrEmpty(q) ? 10 : ComputeFuzzyScore(q, symName, symName);
+                    if (score <= 0) continue;
+                    var kind = line.Contains("class ") ? "class"
+                        : line.Contains("interface ") ? "interface"
+                        : line.Contains("record ") ? "record"
+                        : line.Contains("struct ") ? "struct"
+                        : line.Contains("enum ") ? "enum"
+                        : line.Contains("type ") ? "type"
+                        : line.Contains("const ") ? "const"
+                        : "function";
+                    results.Add((new { name = symName, kind, path = file.Path, line = lineNo }, score));
+                    if (results.Count >= limit * 4) break;
+                }
+            }
+            catch { }
+            if (results.Count >= limit * 4) break;
+        }
+
+        return new
+        {
+            query = query ?? string.Empty,
+            symbols = results
+                .OrderByDescending(r => r.Score)
+                .Take(limit)
+                .Select(r => r.Item)
+                .ToArray()
+        };
+    }
 }

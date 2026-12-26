@@ -208,6 +208,80 @@ public static class ToolManifestBuilder
                   "required": ["message"]
                 }
                 """)
+            },
+            new()
+            {
+                Id = "ls",
+                Description = "List files and directories inside the workspace (alias of list_dir).",
+                Risk = "low",
+                MutatesWorkspace = false,
+                RequiresApproval = false,
+                RetrySafety = "safe",
+                InputSchema = Schema("""{ "type": "object", "properties": { "path": { "type": "string" }, "recursive": { "type": "boolean" }, "max_entries": { "type": "integer" } } }""")
+            },
+            new()
+            {
+                Id = "stat",
+                Description = "Inspect file or directory metadata inside the workspace.",
+                Risk = "low",
+                MutatesWorkspace = false,
+                RequiresApproval = false,
+                RetrySafety = "safe",
+                InputSchema = Schema("""{ "type": "object", "properties": { "path": { "type": "string" }, "filepath": { "type": "string" } } }""")
+            },
+            new()
+            {
+                Id = "file_search",
+                Description = "Search UTF-8 text across workspace files (alias of search_text).",
+                Risk = "low",
+                MutatesWorkspace = false,
+                RequiresApproval = false,
+                RetrySafety = "safe",
+                InputSchema = Schema("""{ "type": "object", "properties": { "query": { "type": "string" }, "path": { "type": "string" }, "regex": { "type": "boolean" }, "max_results": { "type": "integer" } }, "required": ["query"] }""")
+            },
+            new()
+            {
+                Id = "replace_lines",
+                Description = "Replace a 1-based inclusive line range in a UTF-8 file inside the workspace. Requires approval.",
+                Risk = "medium",
+                MutatesWorkspace = true,
+                RequiresApproval = true,
+                RetrySafety = "unsafe",
+                ConfirmationFields = ["path", "filepath"],
+                InputSchema = Schema("""{ "type": "object", "properties": { "path": { "type": "string" }, "filepath": { "type": "string" }, "start_line": { "type": "integer" }, "end_line": { "type": "integer" }, "content": { "type": "string" }, "replacement": { "type": "string" } }, "required": ["start_line", "end_line"] }""")
+            },
+            new()
+            {
+                Id = "insert_line",
+                Description = "Insert text before a 1-based line number in a UTF-8 file inside the workspace. Requires approval.",
+                Risk = "medium",
+                MutatesWorkspace = true,
+                RequiresApproval = true,
+                RetrySafety = "unsafe",
+                ConfirmationFields = ["path", "filepath"],
+                InputSchema = Schema("""{ "type": "object", "properties": { "path": { "type": "string" }, "filepath": { "type": "string" }, "line": { "type": "integer" }, "content": { "type": "string" } }, "required": ["line", "content"] }""")
+            },
+            new()
+            {
+                Id = "delete_line",
+                Description = "Delete a 1-based line or line range in a UTF-8 file inside the workspace. Requires approval.",
+                Risk = "medium",
+                MutatesWorkspace = true,
+                RequiresApproval = true,
+                RetrySafety = "unsafe",
+                ConfirmationFields = ["path", "filepath"],
+                InputSchema = Schema("""{ "type": "object", "properties": { "path": { "type": "string" }, "filepath": { "type": "string" }, "line": { "type": "integer" }, "start_line": { "type": "integer" }, "end_line": { "type": "integer" } } }""")
+            },
+            new()
+            {
+                Id = "shell",
+                Description = "Execute a shell command inside the workspace (alias of run_command). Requires approval.",
+                Risk = "high",
+                MutatesWorkspace = true,
+                RequiresApproval = true,
+                RetrySafety = "unsafe",
+                ConfirmationFields = ["command"],
+                InputSchema = Schema("""{ "type": "object", "properties": { "command": { "type": "string" }, "cwd": { "type": "string" }, "timeout_seconds": { "type": "integer" } }, "required": ["command"] }""")
             }
         };
 

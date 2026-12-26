@@ -15,3 +15,7 @@ config/mcp.local.json
 artifacts/
 TestResults/
 node_modules/
+dist/
+dist-electron/
+.mimosa/
+*.key

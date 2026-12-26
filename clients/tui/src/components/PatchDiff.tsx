@@ -1,5 +1,5 @@
 import { For, Show, createMemo } from "solid-js";
-import { theme } from "../theme";
+import { useTheme } from "../context/theme";
 import {
   buildSplitDiffRows,
   chunkDiffRows,
@@ -9,16 +9,11 @@ import {
   type DiffViewMode,
   type SplitDiffRow,
 } from "../util/diff";
+import { truncateEnd } from "../util/layout";
 
 function padNum(num: number | null, width: number): string {
   if (num === null) return " ".repeat(width);
   return String(num).padStart(width, " ");
-}
-
-function fitText(text: string, maxCols: number): string {
-  if (maxCols <= 0) return "";
-  if (text.length <= maxCols) return text;
-  return maxCols > 1 ? `${text.slice(0, maxCols - 1)}…` : text.slice(0, maxCols);
 }
 
 export interface PatchDiffProps {
@@ -26,141 +21,117 @@ export interface PatchDiffProps {
   view?: "auto" | DiffViewMode;
   width?: number;
   maxRows?: number;
+  scrollOffset?: number;
   path?: string;
 }
 
 /**
- * Split / Unified diff viewer inspired by OpenCode's patch-diff.tsx.
- * Automatically switches between side-by-side split (>120 cols) and unified (<=120 cols),
- * aligns line-number gutters, and chunks oversized patches (>3000 rows into 128-row virtual chunks).
+ * Scrollable Split / Unified diff viewer with line-number gutters and virtual chunking.
+ * Removes the old hardcoded 60/120/200-line truncation cap via scrollOffset windowing.
  */
 export function PatchDiff(props: PatchDiffProps) {
-  const effectiveWidth = createMemo(() => Math.max(40, props.width ?? 100));
+  const { tokens } = useTheme();
+  const effectiveWidth = createMemo(() => Math.max(36, props.width ?? 100));
   const mode = createMemo(() => resolveAutoDiffView(effectiveWidth(), props.view ?? "auto"));
   const hunks = createMemo(() => parsePatchHunks(props.diff));
   const gutterWidth = createMemo(() => computeGutterWidth(hunks()));
   const splitRows = createMemo(() => buildSplitDiffRows(hunks()));
   const chunks = createMemo(() => chunkDiffRows(splitRows()));
-  const visibleRows = createMemo<SplitDiffRow[]>(() => {
-    const cap = props.maxRows ?? 60;
-    const flat = chunks().flatMap((c) => c.rows);
-    return flat.slice(0, cap);
-  });
-  const totalRowCount = createMemo(() => splitRows().length);
+  const allRows = createMemo<SplitDiffRow[]>(() => chunks().flatMap((c) => c.rows));
+  const totalRowCount = createMemo(() => allRows().length);
+  const windowSize = createMemo(() => Math.max(4, props.maxRows ?? 24));
+  const offset = createMemo(() => Math.max(0, Math.min(props.scrollOffset ?? 0, Math.max(0, totalRowCount() - windowSize()))));
+  const visibleRows = createMemo<SplitDiffRow[]>(() => allRows().slice(offset(), offset() + windowSize()));
+
   const sideTextWidth = createMemo(() => {
     const half = Math.floor((effectiveWidth() - 3) / 2);
-    return Math.max(10, half - gutterWidth() - 3);
+    return Math.max(8, half - gutterWidth() - 3);
   });
 
   return (
     <box flexDirection="column" width="100%">
-      <box flexDirection="row" justifyContent="space-between" backgroundColor={theme.raised} paddingLeft={1} paddingRight={1}>
-        <text fg={theme.accent}>{props.path ? `Diff: ${props.path}` : "Diff Preview"}</text>
-        <text fg={theme.textMuted}>
-          {`${mode().toUpperCase()} · ${totalRowCount()} rows${chunks().length > 1 ? ` (${chunks().length} virtual chunks)` : ""} · [v] toggle`}
+      <box flexDirection="row" justifyContent="space-between" backgroundColor={tokens().bgElement} paddingLeft={1} paddingRight={1}>
+        <text fg={tokens().accent}>{truncateEnd(props.path ? `Diff: ${props.path}` : "Diff Preview", Math.max(12, effectiveWidth() - 32))}</text>
+        <text fg={tokens().fgMuted}>
+          {`${mode().toUpperCase()} · ${totalRowCount() > 0 ? `${offset() + 1}-${Math.min(totalRowCount(), offset() + windowSize())}/${totalRowCount()}` : "0"}`}
         </text>
       </box>
-
       <Show
         when={visibleRows().length > 0}
-        fallback={
-          <box paddingLeft={1} paddingTop={0}>
-            <text fg={theme.textMuted}>(No diff hunks available)</text>
-          </box>
-        }
+        fallback={<text fg={tokens().fgMuted}> (No diff hunks available)</text>}
       >
         <For each={visibleRows()}>
           {(row) => (
             <Show
               when={row.kind === "pair"}
               fallback={
-                <box backgroundColor={theme.diffContextBg} paddingLeft={1} width="100%">
-                  <text fg={theme.diffHunkFg}>{fitText(row.header ?? "", effectiveWidth() - 2)}</text>
+                <box backgroundColor={tokens().bgPanel} paddingLeft={1} width="100%">
+                  <text fg={tokens().info}>{truncateEnd(row.header ?? "", effectiveWidth() - 2)}</text>
                 </box>
               }
             >
               <Show
                 when={mode() === "split"}
                 fallback={
-                  <UnifiedRow
-                    row={row}
-                    gutterWidth={gutterWidth()}
-                    maxWidth={effectiveWidth() - 4}
-                  />
+                  <box
+                    width="100%"
+                    backgroundColor={
+                      row.right?.kind === "add"
+                        ? tokens().diffAddBg
+                        : row.left?.kind === "remove"
+                          ? tokens().diffDelBg
+                          : undefined
+                    }
+                  >
+                    <text
+                      fg={
+                        row.right?.kind === "add"
+                          ? tokens().diffAdd
+                          : row.left?.kind === "remove"
+                            ? tokens().diffDel
+                            : tokens().fgMuted
+                      }
+                    >
+                      {truncateEnd(
+                        row.right?.kind === "add"
+                          ? `${padNum(row.right.lineNum, gutterWidth())} + ${row.right.text}`
+                          : row.left?.kind === "remove"
+                            ? `${padNum(row.left.lineNum, gutterWidth())} - ${row.left.text}`
+                            : `${padNum(row.left?.lineNum ?? row.right?.lineNum ?? null, gutterWidth())}   ${row.right?.text ?? row.left?.text ?? ""}`,
+                        effectiveWidth() - 1,
+                      )}
+                    </text>
+                  </box>
                 }
               >
-                <SplitRow
-                  row={row}
-                  gutterWidth={gutterWidth()}
-                  sideTextWidth={sideTextWidth()}
-                />
+                <box flexDirection="row" width="100%">
+                  <box backgroundColor={row.left?.kind === "remove" ? tokens().diffDelBg : undefined}>
+                    <text fg={row.left?.kind === "remove" ? tokens().diffDel : tokens().fgMuted}>
+                      {truncateEnd(
+                        row.left
+                          ? `${padNum(row.left.lineNum, gutterWidth())}${row.left.kind === "remove" ? "-" : " "}${row.left.text}`
+                          : "",
+                        sideTextWidth() + gutterWidth() + 2,
+                      ).padEnd(sideTextWidth() + gutterWidth() + 2, " ")}
+                    </text>
+                  </box>
+                  <text fg={tokens().border}> │ </text>
+                  <box backgroundColor={row.right?.kind === "add" ? tokens().diffAddBg : undefined}>
+                    <text fg={row.right?.kind === "add" ? tokens().diffAdd : tokens().fgMuted}>
+                      {truncateEnd(
+                        row.right
+                          ? `${padNum(row.right.lineNum, gutterWidth())}${row.right.kind === "add" ? "+" : " "}${row.right.text}`
+                          : "",
+                        sideTextWidth() + gutterWidth() + 2,
+                      )}
+                    </text>
+                  </box>
+                </box>
               </Show>
             </Show>
           )}
         </For>
-        <Show when={totalRowCount() > visibleRows().length}>
-          <box paddingLeft={1}>
-            <text fg={theme.textDim}>{`… ${totalRowCount() - visibleRows().length} more diff rows (virtualized)`}</text>
-          </box>
-        </Show>
       </Show>
     </box>
-  );
-}
-
-function SplitRow(props: { row: SplitDiffRow; gutterWidth: number; sideTextWidth: number }) {
-  const left = () => props.row.left;
-  const right = () => props.row.right;
-  const leftBg = () => (left()?.kind === "remove" ? theme.diffRemovedBg : theme.diffContextBg);
-  const rightBg = () => (right()?.kind === "add" ? theme.diffAddedBg : theme.diffContextBg);
-  const leftFg = () => (left()?.kind === "remove" ? theme.diffRemovedText : theme.text);
-  const rightFg = () => (right()?.kind === "add" ? theme.diffAddedText : theme.text);
-  const leftSign = () => (left()?.kind === "remove" ? "-" : " ");
-  const rightSign = () => (right()?.kind === "add" ? "+" : " ");
-
-  return (
-    <box flexDirection="row" width="100%">
-      <box flexDirection="row" width="50%" backgroundColor={leftBg()}>
-        <text fg={theme.diffLineNum}>{` ${padNum(left()?.lineNum ?? null, props.gutterWidth)} `}</text>
-        <text fg={leftFg()}>{`${leftSign()}${fitText(left()?.text ?? "", props.sideTextWidth)}`}</text>
-      </box>
-      <text fg={theme.border}>│</text>
-      <box flexDirection="row" width="50%" backgroundColor={rightBg()}>
-        <text fg={theme.diffLineNum}>{` ${padNum(right()?.lineNum ?? null, props.gutterWidth)} `}</text>
-        <text fg={rightFg()}>{`${rightSign()}${fitText(right()?.text ?? "", props.sideTextWidth)}`}</text>
-      </box>
-    </box>
-  );
-}
-
-function UnifiedRow(props: { row: SplitDiffRow; gutterWidth: number; maxWidth: number }) {
-  const items = () => {
-    const out: Array<{ oldN: number | null; newN: number | null; sign: string; bg: string; fg: string; text: string }> = [];
-    const l = props.row.left;
-    const r = props.row.right;
-    if (l?.kind === "context" && r?.kind === "context") {
-      out.push({ oldN: l.lineNum, newN: r.lineNum, sign: " ", bg: theme.diffContextBg, fg: theme.text, text: l.text });
-    } else {
-      if (l && l.kind === "remove") {
-        out.push({ oldN: l.lineNum, newN: null, sign: "-", bg: theme.diffRemovedBg, fg: theme.diffRemovedText, text: l.text });
-      }
-      if (r && r.kind === "add") {
-        out.push({ oldN: null, newN: r.lineNum, sign: "+", bg: theme.diffAddedBg, fg: theme.diffAddedText, text: r.text });
-      }
-    }
-    return out;
-  };
-
-  return (
-    <For each={items()}>
-      {(it) => (
-        <box flexDirection="row" width="100%" backgroundColor={it.bg}>
-          <text fg={theme.diffLineNum}>
-            {` ${padNum(it.oldN, props.gutterWidth)} ${padNum(it.newN, props.gutterWidth)} `}
-          </text>
-          <text fg={it.fg}>{`${it.sign} ${fitText(it.text, props.maxWidth - props.gutterWidth * 2 - 4)}`}</text>
-        </box>
-      )}
-    </For>
   );
 }

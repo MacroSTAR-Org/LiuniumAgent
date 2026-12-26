@@ -21,7 +21,7 @@ public sealed class BuiltinTools
 
     private static readonly HashSet<string> MutatingTools = new(StringComparer.OrdinalIgnoreCase)
     {
-        "write_file", "edit_file", "run_command", "git_commit"
+        "write_file", "edit_file", "replace_lines", "insert_line", "delete_line", "run_command", "shell", "git_commit"
     };
 
     private readonly PathGuard _defaultGuard;
@@ -33,8 +33,9 @@ public sealed class BuiltinTools
 
     public bool CanHandle(string toolId) =>
         toolId.ToLowerInvariant() is
-            "read_file" or "list_dir" or "search_text" or "find_files" or
-            "write_file" or "edit_file" or "run_command" or
+            "read_file" or "list_dir" or "ls" or "stat" or "search_text" or "find_files" or "file_search" or
+            "write_file" or "edit_file" or "replace_lines" or "insert_line" or "delete_line" or
+            "run_command" or "shell" or
             "git_status" or "git_diff" or "git_log" or "git_commit";
 
     public async Task<ToolWireResponseDto> ExecuteAsync(ToolWireRequestDto request, CancellationToken ct)
@@ -55,12 +56,16 @@ public sealed class BuiltinTools
             return toolId switch
             {
                 "read_file" => await ReadFileAsync(request.ToolCallId, guard, args, ct).ConfigureAwait(false),
-                "list_dir" => ListDir(request.ToolCallId, guard, args),
-                "search_text" => await SearchTextAsync(request.ToolCallId, guard, args, ct).ConfigureAwait(false),
+                "list_dir" or "ls" => ListDir(request.ToolCallId, guard, args),
+                "stat" => StatPath(request.ToolCallId, guard, args),
+                "search_text" or "file_search" => await SearchTextAsync(request.ToolCallId, guard, args, ct).ConfigureAwait(false),
                 "find_files" => FindFiles(request.ToolCallId, guard, args),
                 "write_file" => await WriteFileAsync(request.ToolCallId, guard, args, ct).ConfigureAwait(false),
                 "edit_file" => await EditFileAsync(request.ToolCallId, guard, args, ct).ConfigureAwait(false),
-                "run_command" => await RunCommandAsync(request.ToolCallId, guard, args, ct).ConfigureAwait(false),
+                "replace_lines" => await ReplaceLinesAsync(request.ToolCallId, guard, args, ct).ConfigureAwait(false),
+                "insert_line" => await InsertLineAsync(request.ToolCallId, guard, args, ct).ConfigureAwait(false),
+                "delete_line" => await DeleteLineAsync(request.ToolCallId, guard, args, ct).ConfigureAwait(false),
+                "run_command" or "shell" => await RunCommandAsync(request.ToolCallId, guard, args, ct).ConfigureAwait(false),
                 "git_status" => await RunGitAsync(request.ToolCallId, guard, BuildGitStatusArgs(args), 30, ct).ConfigureAwait(false),
                 "git_diff" => await RunGitAsync(request.ToolCallId, guard, BuildGitDiffArgs(guard, args), 30, ct).ConfigureAwait(false),
                 "git_log" => await RunGitAsync(request.ToolCallId, guard, BuildGitLogArgs(args), 30, ct).ConfigureAwait(false),
@@ -665,6 +670,82 @@ public sealed class BuiltinTools
             index += target.Length;
         }
         return count;
+    }
+
+    private static ToolWireResponseDto StatPath(long callId, PathGuard guard, JsonElement? args)
+    {
+        var rawPath = GetString(args, "path") ?? GetString(args, "filepath") ?? ".";
+        var fullPath = guard.ResolveReadPath(rawPath);
+        if (Directory.Exists(fullPath))
+        {
+            var di = new DirectoryInfo(fullPath);
+            return Ok(callId, new { path = guard.ToDisplayRelative(fullPath), kind = "dir", exists = true, modified_at = di.LastWriteTimeUtc });
+        }
+        if (File.Exists(fullPath))
+        {
+            var fi = new FileInfo(fullPath);
+            return Ok(callId, new { path = guard.ToDisplayRelative(fullPath), kind = "file", exists = true, bytes = fi.Length, modified_at = fi.LastWriteTimeUtc });
+        }
+        return Ok(callId, new { path = rawPath, exists = false });
+    }
+
+    private static async Task<ToolWireResponseDto> ReplaceLinesAsync(long callId, PathGuard guard, JsonElement? args, CancellationToken ct)
+    {
+        var rawPath = GetString(args, "path") ?? GetString(args, "filepath");
+        var startLine = GetInt(args, "start_line");
+        var endLine = GetInt(args, "end_line");
+        var replacement = GetString(args, "content") ?? GetString(args, "replacement") ?? string.Empty;
+        if (string.IsNullOrWhiteSpace(rawPath) || startLine is null or < 1 || endLine is null || endLine < startLine)
+            return Fail(callId, "invalid_params", "replace_lines requires 'path', 'start_line' >= 1, and 'end_line' >= start_line.");
+        var fullPath = guard.ResolveWritePath(rawPath);
+        if (!File.Exists(fullPath))
+            return Fail(callId, "file_not_found", $"File not found: '{rawPath}'.");
+        var lines = (await File.ReadAllTextAsync(fullPath, Encoding.UTF8, ct).ConfigureAwait(false)).Split('\n').ToList();
+        if (startLine.Value > lines.Count)
+            return Fail(callId, "invalid_params", $"start_line {startLine} exceeds file length ({lines.Count}).");
+        var actualEnd = Math.Min(endLine.Value, lines.Count);
+        var newLines = replacement.Split('\n');
+        lines.RemoveRange(startLine.Value - 1, actualEnd - startLine.Value + 1);
+        lines.InsertRange(startLine.Value - 1, newLines);
+        await File.WriteAllTextAsync(fullPath, string.Join('\n', lines), new UTF8Encoding(false), ct).ConfigureAwait(false);
+        return Ok(callId, new { path = guard.ToDisplayRelative(fullPath), start_line = startLine.Value, end_line = actualEnd, lines_replaced = actualEnd - startLine.Value + 1, lines_inserted = newLines.Length });
+    }
+
+    private static async Task<ToolWireResponseDto> InsertLineAsync(long callId, PathGuard guard, JsonElement? args, CancellationToken ct)
+    {
+        var rawPath = GetString(args, "path") ?? GetString(args, "filepath");
+        var line = GetInt(args, "line") ?? GetInt(args, "line_number");
+        var content = GetString(args, "content") ?? GetString(args, "text") ?? string.Empty;
+        if (string.IsNullOrWhiteSpace(rawPath) || line is null or < 1)
+            return Fail(callId, "invalid_params", "insert_line requires 'path' and 'line' >= 1.");
+        var fullPath = guard.ResolveWritePath(rawPath);
+        if (!File.Exists(fullPath))
+            return Fail(callId, "file_not_found", $"File not found: '{rawPath}'.");
+        var lines = (await File.ReadAllTextAsync(fullPath, Encoding.UTF8, ct).ConfigureAwait(false)).Split('\n').ToList();
+        var insertAt = Math.Clamp(line.Value - 1, 0, lines.Count);
+        var newLines = content.Split('\n');
+        lines.InsertRange(insertAt, newLines);
+        await File.WriteAllTextAsync(fullPath, string.Join('\n', lines), new UTF8Encoding(false), ct).ConfigureAwait(false);
+        return Ok(callId, new { path = guard.ToDisplayRelative(fullPath), line = insertAt + 1, lines_inserted = newLines.Length });
+    }
+
+    private static async Task<ToolWireResponseDto> DeleteLineAsync(long callId, PathGuard guard, JsonElement? args, CancellationToken ct)
+    {
+        var rawPath = GetString(args, "path") ?? GetString(args, "filepath");
+        var startLine = GetInt(args, "line") ?? GetInt(args, "start_line");
+        var endLine = GetInt(args, "end_line") ?? startLine;
+        if (string.IsNullOrWhiteSpace(rawPath) || startLine is null or < 1 || endLine is null || endLine < startLine)
+            return Fail(callId, "invalid_params", "delete_line requires 'path' and 'line' (or 'start_line'/'end_line') >= 1.");
+        var fullPath = guard.ResolveWritePath(rawPath);
+        if (!File.Exists(fullPath))
+            return Fail(callId, "file_not_found", $"File not found: '{rawPath}'.");
+        var lines = (await File.ReadAllTextAsync(fullPath, Encoding.UTF8, ct).ConfigureAwait(false)).Split('\n').ToList();
+        if (startLine.Value > lines.Count)
+            return Fail(callId, "invalid_params", $"line {startLine} exceeds file length ({lines.Count}).");
+        var actualEnd = Math.Min(endLine.Value, lines.Count);
+        lines.RemoveRange(startLine.Value - 1, actualEnd - startLine.Value + 1);
+        await File.WriteAllTextAsync(fullPath, string.Join('\n', lines), new UTF8Encoding(false), ct).ConfigureAwait(false);
+        return Ok(callId, new { path = guard.ToDisplayRelative(fullPath), start_line = startLine.Value, end_line = actualEnd, lines_deleted = actualEnd - startLine.Value + 1 });
     }
 
     private static void TryKillTree(Process process)

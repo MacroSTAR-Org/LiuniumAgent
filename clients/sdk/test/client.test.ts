@@ -38,7 +38,7 @@ describe("LiuniumClient", () => {
     expect(route.revision).toBe(6);
     expect(calls[0].headers.get(HOST_CONTROL_HEADER)).toBe("tok-abc");
     expect(calls[0].headers.get(STORAGE_SCOPE_HEADER)).toBe("proj-scope-1");
-    expect(calls[2].headers.get("If-Match")).toBe("5");
+    expect(calls[2].headers.get("If-Match")).toBe('"5"');
   });
 
   test("parses structured LiuniumApiError codes and builds WS PTY URL", async () => {

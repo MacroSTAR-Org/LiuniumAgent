@@ -1,167 +1,149 @@
-import { For, Show, createMemo } from "solid-js";
+import { For, Show, createMemo, createSignal } from "solid-js";
+import { useKeyboard } from "@opentui/solid";
 import type { FileTreeNode } from "@liunium/client";
 import { useStore } from "../context/store";
-import { theme } from "../theme";
+import { useTheme } from "../context/theme";
+import { truncateEnd } from "../util/layout";
 
-interface FlatTreeRow {
+export interface FileTreeProps {
+  width: number;
+  height?: number;
+  focused: boolean;
+  onAttachPath?: (relPath: string) => void;
+  onClose?: () => void;
+}
+
+interface FlatRow {
   path: string;
-  label: string;
+  name: string;
   kind: "file" | "dir";
   depth: number;
   vcsStatus?: string | null;
-  stats?: string;
-  inWriteScope?: boolean;
 }
 
-function flattenTree(nodes: readonly FileTreeNode[], depth: number, out: FlatTreeRow[], scopeSet: Set<string>) {
-  for (const node of nodes) {
-    const inScope = [...scopeSet].some((sc) => node.path === sc || node.path.startsWith(sc + "/"));
-    out.push({
-      path: node.path,
-      label: node.name,
-      kind: node.kind,
-      depth,
-      vcsStatus: node.vcs_status,
-      inWriteScope: inScope,
-    });
-    if (node.kind === "dir" && node.children && node.children.length > 0) {
-      flattenTree(node.children, depth + 1, out, scopeSet);
-    }
-  }
-}
-
-function statusColor(st?: string | null): string {
-  if (!st) return theme.textDim;
-  if (st === "A" || st === "?") return theme.green;
-  if (st === "D") return theme.red;
-  if (st === "M" || st === "R") return theme.yellow;
-  return theme.textMuted;
-}
-
-/**
- * Collapsible workspace File Tree & VCS Changes browser (modeled on OpenCode desktop files + dialog-workspace-file-changes).
- * Supports [Files] and [Changes] dual tabs, fuzzy filtering, VCS +/- badges, and expert write_scope hints.
- */
-export function FileTree(props: { focused?: boolean; width?: number; onInsertMention?: (path: string) => void }) {
+export function FileTree(props: FileTreeProps) {
   const store = useStore();
-  const s = () => store.state;
-  const width = createMemo(() => props.width ?? 30);
+  const { tokens } = useTheme();
+  const [collapsedDirs, setCollapsedDirs] = createSignal<Record<string, boolean>>({});
+  const [filtering, setFiltering] = createSignal(false);
 
-  const writeScopes = createMemo(() => {
-    const set = new Set<string>();
-    for (const e of s().experts) {
-      if (!e.write_scope) continue;
-      const list = Array.isArray(e.write_scope) ? e.write_scope : String(e.write_scope).split(",");
-      for (const item of list) {
-        const clean = item.trim();
-        if (clean) set.add(clean);
+  const flatRows = createMemo<FlatRow[]>(() => {
+    const filter = store.state.fileTreeFilter.trim().toLowerCase();
+    if (store.state.fileTreeTab === "changes") {
+      return store.state.vcs.changes
+        .filter((c) => !filter || c.path.toLowerCase().includes(filter))
+        .map((c) => ({ path: c.path, name: c.path, kind: "file", depth: 0, vcsStatus: c.status }));
+    }
+    const out: FlatRow[] = [];
+    const walk = (nodes: FileTreeNode[], depth: number) => {
+      for (const n of nodes) {
+        const matches = !filter || n.path.toLowerCase().includes(filter) || n.name.toLowerCase().includes(filter);
+        if (matches) out.push({ path: n.path, name: n.name, kind: n.kind, depth, vcsStatus: n.vcs_status });
+        if (n.kind === "dir" && n.children && !collapsedDirs()[n.path]) {
+          walk(n.children, depth + 1);
+        }
       }
-    }
-    return set;
+    };
+    walk(store.state.fileTree, 0);
+    return out;
   });
 
-  const rows = createMemo<FlatTreeRow[]>(() => {
-    const q = s().fileTreeFilter.trim().toLowerCase();
-    if (s().fileTreeTab === "changes") {
-      return s()
-        .vcs.changes.filter((c) => !q || c.path.toLowerCase().includes(q))
-        .map((c) => ({
-          path: c.path,
-          label: c.path,
-          kind: "file" as const,
-          depth: 0,
-          vcsStatus: c.status,
-          stats: c.additions || c.deletions ? `+${c.additions} -${c.deletions}` : "",
-          inWriteScope: [...writeScopes()].some((sc) => c.path === sc || c.path.startsWith(sc + "/")),
-        }));
-    }
-
-    const flat: FlatTreeRow[] = [];
-    flattenTree(s().fileTree, 0, flat, writeScopes());
-    return q ? flat.filter((r) => r.path.toLowerCase().includes(q)) : flat;
+  const clampedIdx = createMemo(() => {
+    const len = flatRows().length;
+    if (len === 0) return 0;
+    return Math.min(store.state.selectedFileIdx, len - 1);
   });
+
+  const maxVisible = createMemo(() => Math.max(4, (props.height ?? 20) - 5));
+  const scrollStart = createMemo(() => (clampedIdx() < maxVisible() ? 0 : clampedIdx() - maxVisible() + 1));
+
+  useKeyboard((evt) => {
+    if (!props.focused || store.state.activeDialog) return;
+    if (filtering()) {
+      if (evt.name === "escape" || evt.name === "return" || evt.name === "enter") {
+        setFiltering(false);
+        return;
+      }
+      if (evt.name === "backspace") {
+        store.setFileTreeFilter(store.state.fileTreeFilter.slice(0, -1));
+        return;
+      }
+      const ch = !evt.ctrl && !evt.meta && evt.name && evt.name.length === 1 ? evt.name : "";
+      if (ch) store.setFileTreeFilter(store.state.fileTreeFilter + ch);
+      return;
+    }
+    if (evt.name === "escape") {
+      props.onClose?.();
+      return;
+    }
+    if (evt.name === "/") {
+      setFiltering(true);
+      return;
+    }
+    if (evt.name === "c") {
+      store.setFileTreeTab(store.state.fileTreeTab === "files" ? "changes" : "files");
+      return;
+    }
+    if (evt.name === "up" || evt.name === "k") {
+      store.setSelectedFileIdx(Math.max(0, clampedIdx() - 1));
+    } else if (evt.name === "down" || evt.name === "j") {
+      store.setSelectedFileIdx(Math.min(Math.max(0, flatRows().length - 1), clampedIdx() + 1));
+    } else if (evt.name === "return" || evt.name === "enter") {
+      const row = flatRows()[clampedIdx()];
+      if (!row) return;
+      if (row.kind === "dir") {
+        setCollapsedDirs((prev) => ({ ...prev, [row.path]: !prev[row.path] }));
+      } else {
+        void store.openFilePreview(row.path, store.state.fileTreeTab === "changes");
+      }
+    } else if (evt.name === "@") {
+      const row = flatRows()[clampedIdx()];
+      if (row) props.onAttachPath?.(row.path);
+    }
+  });
+
+  const innerW = createMemo(() => Math.max(16, props.width - 4));
 
   return (
     <box
       flexDirection="column"
-      width={width()}
-      height="100%"
-      backgroundColor={theme.surface}
-      border={["right"]}
-      borderColor={props.focused ? theme.borderFocused : theme.border}
-      paddingTop={1}
+      width={props.width}
+      height={props.height ?? "100%"}
+      backgroundColor={tokens().bgPanel}
+      border
+      borderColor={props.focused ? tokens().borderActive : tokens().border}
       paddingLeft={1}
       paddingRight={1}
     >
-      {/* Dual Tabs Header */}
-      <box flexDirection="row" justifyContent="space-between" marginBottom={1}>
-        <text
-          fg={s().fileTreeTab === "files" ? theme.accent : theme.textMuted}
-          onMouseUp={() => store.setFileTreeTab("files")}
-        >
-          {s().fileTreeTab === "files" ? <b>[Files]</b> : " Files "}
+      <box flexDirection="row" justifyContent="space-between" width="100%">
+        <text fg={tokens().accent}>
+          {store.state.fileTreeTab === "files" ? "[Files] Changes" : " Files [Changes]"}
         </text>
-        <text
-          fg={s().fileTreeTab === "changes" ? theme.yellow : theme.textMuted}
-          onMouseUp={() => store.setFileTreeTab("changes")}
-        >
-          {s().fileTreeTab === "changes"
-            ? <b>{`[Changes:${s().vcs.changes.length}]`}</b>
-            : ` Changes:${s().vcs.changes.length} `}
-        </text>
+        <text fg={tokens().fgMuted}>{store.state.vcs.branch ?? ""}</text>
       </box>
-
-      <Show when={s().fileTreeFilter}>
-        <text fg={theme.cyan}>{`Filter: /${s().fileTreeFilter}`}</text>
+      <Show when={filtering() || store.state.fileTreeFilter}>
+        <text fg={tokens().info}>{truncateEnd(`/${store.state.fileTreeFilter}${filtering() ? "▏" : ""}`, innerW())}</text>
       </Show>
-
-      <scrollbox flexGrow={1}>
-        <Show
-          when={rows().length > 0}
-          fallback={
-            <text fg={theme.textDim}>
-              {s().fileTreeTab === "changes" ? "(clean working tree)" : "(empty workspace)"}
-            </text>
-          }
-        >
-          <For each={rows().slice(0, 200)}>
-            {(row, idx) => {
-              const selected = () => idx() === s().selectedFileIdx;
-              const indent = () => "  ".repeat(Math.min(row.depth, 5));
-              const icon = () => (row.kind === "dir" ? "▸ " : "  ");
-              const badge = () => (row.vcsStatus ? ` ${row.vcsStatus}` : "");
-              const scopeMark = () => (row.inWriteScope ? " *" : "");
-              const maxLabel = Math.max(8, width() - 6 - indent().length - badge().length);
+      <box flexDirection="column" flexGrow={1} width="100%">
+        <Show when={flatRows().length > 0} fallback={<text fg={tokens().fgMuted}>(Empty)</text>}>
+          <For each={flatRows().slice(scrollStart(), scrollStart() + maxVisible())}>
+            {(row, i) => {
+              const abs = () => scrollStart() + i();
+              const isSel = () => abs() === clampedIdx();
+              const icon = () => (row.kind === "dir" ? (collapsedDirs()[row.path] ? "▸ " : "▾ ") : "  ");
+              const status = () => (row.vcsStatus ? ` [${row.vcsStatus}]` : "");
               return (
-                <box
-                  flexDirection="row"
-                  justifyContent="space-between"
-                  backgroundColor={selected() && props.focused ? theme.accentBg : undefined}
-                  onMouseUp={() => {
-                    if (row.kind === "file") {
-                      void store.openFilePreview(row.path, s().fileTreeTab === "changes" || Boolean(row.vcsStatus));
-                    }
-                  }}
-                >
-                  <text fg={row.kind === "dir" ? theme.accent : selected() ? theme.text : theme.textMuted}>
-                    {`${indent()}${icon()}${row.label.slice(0, maxLabel)}`}
-                    <span style={{ fg: theme.magenta }}>{scopeMark()}</span>
+                <box width="100%" backgroundColor={isSel() ? tokens().bgSelected : undefined}>
+                  <text fg={isSel() ? tokens().fg : row.vcsStatus ? tokens().warning : tokens().fgMuted}>
+                    {truncateEnd(`${" ".repeat(Math.min(row.depth, 4))}${icon()}${row.name}${status()}`, innerW())}
                   </text>
-                  <Show when={row.vcsStatus || row.stats}>
-                    <text fg={statusColor(row.vcsStatus)}>
-                      {row.stats ? `${row.vcsStatus ?? ""} ${row.stats}` : row.vcsStatus ?? ""}
-                    </text>
-                  </Show>
                 </box>
               );
             }}
           </For>
         </Show>
-      </scrollbox>
-
-      <box border={["top"]} borderColor={theme.border} paddingTop={0}>
-        <text fg={theme.textDim}>{"[Enter] open  [@] chip  [c] tab"}</text>
       </box>
+      <text fg={tokens().fgMuted}>{truncateEnd("↑↓ Enter @ c /", innerW())}</text>
     </box>
   );
 }

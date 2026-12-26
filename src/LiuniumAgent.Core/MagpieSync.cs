@@ -17,8 +17,20 @@ public sealed class MagpieConfig
     [JsonPropertyName("base_url")]
     public string? BaseUrl { get; set; }
 
+    [JsonPropertyName("driver")]
+    public string? Driver { get; set; }
+
+    [JsonPropertyName("protocol")]
+    public string? Protocol { get; set; }
+
     [JsonPropertyName("api_key_env")]
     public string? ApiKeyEnv { get; set; }
+
+    [JsonPropertyName("headers")]
+    public Dictionary<string, string>? Headers { get; set; }
+
+    [JsonPropertyName("timeout_seconds")]
+    public int? TimeoutSeconds { get; set; }
 
     /// <summary>
     /// Transient in-memory API key only. Never serialized to agent.json.
@@ -70,25 +82,20 @@ public sealed class MagpieConfig
 }
 
 /// <summary>
-/// Synchronizes the Magpie gateway provider into the frozen Liunium v0.1.0 kernel's
-/// model-providers and binds all 10 experts-* route purposes to the selected model.
+/// Synchronizes the Magpie gateway provider into the Liunium kernel's model-providers
+/// (supporting configurable driver/protocol/headers/timeout) and binds the coding routes.
 /// </summary>
 public static class MagpieSync
 {
     public const string ProviderDisplayName = "Magpie Gateway";
 
-    public static readonly string[] ExpertRoutePurposes =
+    public static readonly string[] DefaultRoutePurposes =
     [
-        "experts-planning",
-        "experts-orchestration",
-        "experts-fast-read",
-        "experts-reasoning",
-        "experts-vision",
-        "experts-coding",
-        "experts-reasoning-code",
-        "experts-tools",
-        "experts-review",
-        "experts-docs"
+        "chat",
+        "coding",
+        "planning",
+        "review",
+        "fast"
     ];
 
     public static Task<Guid?> EnsureSyncedAsync(LiuniumApiClient api, MagpieConfig? magpie, CancellationToken ct = default) =>
@@ -103,38 +110,60 @@ public static class MagpieSync
         if (string.IsNullOrWhiteSpace(apiKey))
             return null;
 
+        var driver = string.IsNullOrWhiteSpace(magpie.Driver) ? "openai" : magpie.Driver.Trim();
+        var protocol = string.IsNullOrWhiteSpace(magpie.Protocol) ? "openai-chat" : magpie.Protocol.Trim();
+        var baseUrl = magpie.BaseUrl!.TrimEnd('/');
+        var model = magpie.Model!.Trim();
+
         var providers = LiuniumApiClient.ExtractArray(await api.ListProvidersAsync(ct).ConfigureAwait(false));
-        Guid? existingId = null;
+        JsonElement existing = default;
 
         foreach (var p in providers)
         {
             var name = p.TryGetProperty("display_name", out var n) && n.ValueKind == JsonValueKind.String ? n.GetString() : null;
-            if (string.Equals(name, ProviderDisplayName, StringComparison.OrdinalIgnoreCase)
-                && p.TryGetProperty("id", out var idEl) && idEl.TryGetGuid(out var gid))
+            if (string.Equals(name, ProviderDisplayName, StringComparison.OrdinalIgnoreCase))
             {
-                existingId = gid;
+                existing = p;
                 break;
             }
         }
 
-        Guid providerId;
-        if (existingId.HasValue)
+        var writeReq = new ProviderWriteRequest
         {
-            providerId = existingId.Value;
+            Driver = driver,
+            Protocol = protocol,
+            DisplayName = ProviderDisplayName,
+            ConnectionKind = "api-key",
+            BaseUrl = baseUrl,
+            Model = model,
+            ApiKey = apiKey,
+            Headers = magpie.Headers,
+            TimeoutSeconds = magpie.TimeoutSeconds,
+            Enabled = true
+        };
+
+        Guid providerId;
+        if (existing.ValueKind == JsonValueKind.Object && existing.TryGetProperty("id", out var idEl) && idEl.TryGetGuid(out var existingId))
+        {
+            providerId = existingId;
+            var rev = existing.TryGetProperty("revision", out var revEl) ? revEl.ToString() : null;
+            var currentUrl = existing.TryGetProperty("base_url", out var uEl) ? uEl.GetString() : null;
+            var currentModel = existing.TryGetProperty("model", out var mEl) ? mEl.GetString() : null;
+            var currentProto = existing.TryGetProperty("protocol", out var pEl) ? pEl.GetString() : null;
+            if (!string.Equals(currentUrl, baseUrl, StringComparison.OrdinalIgnoreCase)
+                || !string.Equals(currentModel, model, StringComparison.Ordinal)
+                || !string.Equals(currentProto, protocol, StringComparison.OrdinalIgnoreCase))
+            {
+                await api.UpdateProviderAsync(providerId, writeReq, rev, ct: ct).ConfigureAwait(false);
+            }
         }
         else
         {
-            var created = await api.CreateProviderAsync(
-                displayName: ProviderDisplayName,
-                baseUrl: magpie.BaseUrl!.TrimEnd('/'),
-                model: magpie.Model!.Trim(),
-                apiKey: apiKey,
-                ct: ct).ConfigureAwait(false);
+            var created = await api.CreateProviderAsync(writeReq, ct).ConfigureAwait(false);
             providerId = created.GetProperty("id").GetGuid();
         }
 
-        var model = magpie.Model!.Trim();
-        foreach (var purpose in ExpertRoutePurposes)
+        foreach (var purpose in DefaultRoutePurposes)
         {
             await api.SetRouteCandidatesAsync(purpose, [(providerId, model)], ct).ConfigureAwait(false);
         }

@@ -111,6 +111,11 @@ public sealed class GatewayTests : IDisposable
         Assert.Equal("typescript", readOk.GetProperty("language").GetString());
         Assert.Contains("export const x = 1;", readOk.GetProperty("content").GetString());
 
+        var symbols = await http.GetFromJsonAsync<JsonElement>("/client/v1/fs/symbols?q=Hello&limit=50");
+        Assert.Contains(
+            symbols.GetProperty("symbols").EnumerateArray(),
+            s => s.GetProperty("name").GetString() == "Hello" && s.GetProperty("path").GetString() == "hello.cs");
+
         if (!OperatingSystem.IsWindows())
         {
             using var esc = await http.GetAsync("/client/v1/fs/read?path=dangling.txt");
@@ -197,19 +202,19 @@ public sealed class GatewayTests : IDisposable
             {
                 var sb = new StringBuilder();
                 var buf = new byte[4096];
-                var deadline = DateTimeOffset.UtcNow + timeout;
-                while (DateTimeOffset.UtcNow < deadline)
+                using var cts = new CancellationTokenSource(timeout);
+                while (!cts.IsCancellationRequested)
                 {
-                    using var cts = new CancellationTokenSource(TimeSpan.FromMilliseconds(500));
                     try
                     {
                         var res = await ws.ReceiveAsync(buf, cts.Token);
+                        if (res.MessageType == WebSocketMessageType.Close) break;
                         if (res.MessageType == WebSocketMessageType.Binary || res.MessageType == WebSocketMessageType.Text)
                             sb.Append(Encoding.UTF8.GetString(buf, 0, res.Count));
                         if (sb.ToString().Contains(marker, StringComparison.Ordinal))
                             return sb.ToString();
                     }
-                    catch (OperationCanceledException) { }
+                    catch (OperationCanceledException) { break; }
                 }
                 return sb.ToString();
             }

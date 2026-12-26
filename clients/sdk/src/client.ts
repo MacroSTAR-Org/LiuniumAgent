@@ -1,23 +1,35 @@
 import { parseSseStream } from "./sse";
 import type {
   AgentMode,
+  AgentTemplate,
   ApprovalRequest,
   FileReadResponse,
   FileSearchResponse,
   FileTreeResponse,
+  HarnessCandidate,
   InteractionResponse,
   KernelHealth,
+  McpServer,
+  ModelCatalogResponse,
+  ModelHealthSnapshot,
   ModelInvocation,
   ModelProvider,
   ModelRoute,
   ModelRouteCandidate,
   PreviewDiffRequest,
   ProjectInfo,
+  ProviderProbeResult,
+  ProviderWriteInput,
   PtySessionInfo,
+  ReadinessReceipt,
   RunOrchestration,
   SessionInfo,
   SessionMessage,
+  SkillResource,
   SseEvent,
+  SymbolSearchResponse,
+  TaskNodeRecord,
+  ToolExecutionRecord,
   ToolLayerReadiness,
   VcsDiffResponse,
   VcsStatusResponse,
@@ -58,9 +70,11 @@ export interface LiuniumClientOptions {
 
 export function extractArray<T>(root: unknown): T[] {
   if (Array.isArray(root)) return root as T[];
-  if (root && typeof root === "object" && "items" in root) {
-    const items = (root as { items?: unknown }).items;
-    if (Array.isArray(items)) return items as T[];
+  if (root && typeof root === "object") {
+    for (const key of ["items", "entries", "servers", "skills", "agents", "modes", "runs"]) {
+      const val = (root as Record<string, unknown>)[key];
+      if (Array.isArray(val)) return val as T[];
+    }
   }
   return [];
 }
@@ -126,15 +140,24 @@ export class LiuniumClient {
     return this.requestJson<KernelHealth>("GET", "/api/v1/health", undefined, undefined, signal);
   }
 
+  getReadiness(signal?: AbortSignal) {
+    return this.requestJson<ReadinessReceipt>("GET", "/api/v1/readiness", undefined, undefined, signal);
+  }
+
   getToolLayerReadiness(signal?: AbortSignal) {
     return this.requestJson<ToolLayerReadiness>("GET", "/api/v1/tool-layer-readiness", undefined, undefined, signal);
   }
 
-  // ── Modes, Projects & Sessions ────────────────────────────────────────────
+  // ── Modes, Agents, Projects & Sessions ────────────────────────────────────
 
   async listAgentModes(signal?: AbortSignal): Promise<AgentMode[]> {
     const res = await this.requestJson<unknown>("GET", "/api/v1/agent-modes", undefined, undefined, signal);
     return extractArray<AgentMode>(res);
+  }
+
+  async listAgents(signal?: AbortSignal): Promise<AgentTemplate[]> {
+    const res = await this.requestJson<unknown>("GET", "/api/v1/agents", undefined, undefined, signal);
+    return extractArray<AgentTemplate>(res);
   }
 
   async resolvePublishedModeVersionId(slug: string, signal?: AbortSignal): Promise<string> {
@@ -181,17 +204,59 @@ export class LiuniumClient {
     return extractArray<SessionInfo>(res);
   }
 
+  getSession(sessionId: string, signal?: AbortSignal) {
+    return this.requestJson<SessionInfo>("GET", `/api/v1/sessions/${encodeURIComponent(sessionId)}`, undefined, undefined, signal);
+  }
+
+  renameSession(sessionId: string, title: string, signal?: AbortSignal) {
+    return this.requestJson<SessionInfo>(
+      "PATCH",
+      `/api/v1/sessions/${encodeURIComponent(sessionId)}`,
+      { title },
+      undefined,
+      signal,
+    );
+  }
+
+  trashSession(sessionId: string, signal?: AbortSignal) {
+    return this.requestJson<unknown>("POST", `/api/v1/sessions/${encodeURIComponent(sessionId)}/trash`, {}, undefined, signal);
+  }
+
+  archiveSession(sessionId: string, signal?: AbortSignal) {
+    return this.requestJson<unknown>("POST", `/api/v1/sessions/${encodeURIComponent(sessionId)}/archive`, {}, undefined, signal);
+  }
+
+  forkSession(sessionId: string, messageId?: string, title?: string, signal?: AbortSignal) {
+    return this.requestJson<SessionInfo>(
+      "POST",
+      `/api/v1/sessions/${encodeURIComponent(sessionId)}/fork`,
+      { ...(messageId ? { message_id: messageId } : {}), ...(title ? { title } : {}) },
+      undefined,
+      signal,
+    );
+  }
+
   async listSessionMessages(sessionId: string, signal?: AbortSignal): Promise<SessionMessage[]> {
-    const res = await this.requestJson<unknown>("GET", `/api/v1/sessions/${sessionId}/messages`, undefined, undefined, signal);
+    const res = await this.requestJson<unknown>("GET", `/api/v1/sessions/${encodeURIComponent(sessionId)}/messages`, undefined, undefined, signal);
     return extractArray<SessionMessage>(res);
   }
 
-  // ── Interactions, Runs & SSE ──────────────────────────────────────────────
+  async getSessionToolExecutions(sessionId: string, signal?: AbortSignal): Promise<ToolExecutionRecord[]> {
+    const res = await this.requestJson<unknown>("GET", `/api/v1/sessions/${encodeURIComponent(sessionId)}/tool-executions`, undefined, undefined, signal);
+    return extractArray<ToolExecutionRecord>(res);
+  }
+
+  async getSessionTaskNodes(sessionId: string, signal?: AbortSignal): Promise<TaskNodeRecord[]> {
+    const res = await this.requestJson<unknown>("GET", `/api/v1/sessions/${encodeURIComponent(sessionId)}/task-nodes`, undefined, undefined, signal);
+    return extractArray<TaskNodeRecord>(res);
+  }
+
+  // ── Interactions, Runs, Teammates & SSE ───────────────────────────────────
 
   submitInteraction(sessionId: string, content: string, clientRequestId?: string, signal?: AbortSignal) {
     return this.requestJson<InteractionResponse>(
       "POST",
-      `/api/v1/sessions/${sessionId}/interactions`,
+      `/api/v1/sessions/${encodeURIComponent(sessionId)}/interactions`,
       { content, client_request_id: clientRequestId ?? `tui-${crypto.randomUUID()}` },
       undefined,
       signal,
@@ -199,15 +264,49 @@ export class LiuniumClient {
   }
 
   getRunOrchestration(runId: string, signal?: AbortSignal) {
-    return this.requestJson<RunOrchestration>("GET", `/api/v1/runs/${runId}/orchestration`, undefined, undefined, signal);
+    return this.requestJson<RunOrchestration>("GET", `/api/v1/runs/${encodeURIComponent(runId)}/orchestration`, undefined, undefined, signal);
   }
 
   getRunTeammates(runId: string, signal?: AbortSignal) {
-    return this.requestJson<unknown>("GET", `/api/v1/runs/${runId}/teammates`, undefined, undefined, signal);
+    return this.requestJson<unknown>("GET", `/api/v1/runs/${encodeURIComponent(runId)}/teammates`, undefined, undefined, signal);
+  }
+
+  steerTeammate(runId: string, handle: string, message: string, signal?: AbortSignal) {
+    return this.requestJson<unknown>(
+      "POST",
+      `/api/v1/runs/${encodeURIComponent(runId)}/teammates/${encodeURIComponent(handle)}/steer`,
+      { message },
+      undefined,
+      signal,
+    );
+  }
+
+  pauseTeammate(runId: string, handle: string, signal?: AbortSignal) {
+    return this.requestJson<unknown>(
+      "POST",
+      `/api/v1/runs/${encodeURIComponent(runId)}/teammates/${encodeURIComponent(handle)}/pause`,
+      {},
+      undefined,
+      signal,
+    );
+  }
+
+  resumeTeammate(runId: string, handle: string, signal?: AbortSignal) {
+    return this.requestJson<unknown>(
+      "POST",
+      `/api/v1/runs/${encodeURIComponent(runId)}/teammates/${encodeURIComponent(handle)}/resume`,
+      {},
+      undefined,
+      signal,
+    );
   }
 
   cancelRun(runId: string, signal?: AbortSignal) {
-    return this.requestJson<unknown>("POST", `/api/v1/runs/${runId}/control`, { action: "cancel" }, undefined, signal);
+    return this.requestJson<unknown>("POST", `/api/v1/runs/${encodeURIComponent(runId)}/control`, { action: "cancel" }, undefined, signal);
+  }
+
+  retryRun(runId: string, signal?: AbortSignal) {
+    return this.requestJson<InteractionResponse>("POST", `/api/v1/runs/${encodeURIComponent(runId)}/control`, { action: "retry" }, undefined, signal);
   }
 
   async *streamRunEvents(
@@ -219,7 +318,7 @@ export class LiuniumClient {
     const extra: Record<string, string> = { Accept: "text/event-stream" };
     if (afterSeq && afterSeq > 0) extra["Last-Event-ID"] = String(afterSeq);
 
-    const resp = await this.fetchImpl(`${this.baseUrl}/api/v1/runs/${runId}/stream${query}`, {
+    const resp = await this.fetchImpl(`${this.baseUrl}/api/v1/runs/${encodeURIComponent(runId)}/stream${query}`, {
       method: "GET",
       headers: this.headers(extra),
       signal,
@@ -242,44 +341,127 @@ export class LiuniumClient {
     return extractArray<ApprovalRequest>(res);
   }
 
-  decideApproval(approvalId: string, decision: "approved" | "denied", reason?: string, signal?: AbortSignal) {
+  decideApproval(
+    approvalId: string,
+    decision: "approved" | "denied",
+    reason?: string,
+    rememberRule?: Record<string, unknown>,
+    signal?: AbortSignal,
+  ) {
     return this.requestJson<ApprovalRequest>(
       "POST",
-      `/api/v1/approvals/${approvalId}/decision`,
-      { decision, reason },
+      `/api/v1/approvals/${encodeURIComponent(approvalId)}/decision`,
+      { decision, reason, ...(rememberRule ? { remember_rule: rememberRule } : {}) },
       undefined,
       signal,
     );
   }
 
-  // ── Models, Providers & Routes ────────────────────────────────────────────
+  // ── Models, Providers, Health, Probe & Harnesses ──────────────────────────
 
   async listProviders(signal?: AbortSignal): Promise<ModelProvider[]> {
     const res = await this.requestJson<unknown>("GET", "/api/v1/model-providers", undefined, undefined, signal);
     return extractArray<ModelProvider>(res);
   }
 
-  createProvider(input: {
-    display_name: string;
-    base_url: string;
-    model: string;
-    api_key: string;
-    driver?: string;
-    protocol?: string;
-  }, signal?: AbortSignal) {
+  createProvider(input: ProviderWriteInput, signal?: AbortSignal) {
     return this.requestJson<ModelProvider>(
       "POST",
       "/api/v1/model-providers",
       {
         driver: input.driver ?? "openai",
         protocol: input.protocol ?? "openai-chat",
-        connection_kind: "api-key",
-        enabled: true,
+        connection_kind: input.connection_kind ?? "api-key",
+        enabled: input.enabled ?? true,
         ...input,
       },
       undefined,
       signal,
     );
+  }
+
+  async updateProvider(providerId: string, input: Partial<ProviderWriteInput>, expectedRevision?: number, signal?: AbortSignal): Promise<ModelProvider> {
+    const path = `/api/v1/model-providers/${encodeURIComponent(providerId)}`;
+    const extraHeaders = expectedRevision !== undefined ? { "If-Match": `"${expectedRevision}"` } : undefined;
+    try {
+      return await this.requestJson<ModelProvider>("PUT", path, input, extraHeaders, signal);
+    } catch (err) {
+      if (err instanceof LiuniumApiError && (err.status === 412 || err.status === 428)) {
+        const providers = await this.listProviders(signal);
+        const existing = providers.find((p) => p.id === providerId);
+        return this.requestJson<ModelProvider>(
+          "PUT",
+          path,
+          input,
+          { "If-Match": `"${existing?.revision ?? 0}"` },
+          signal,
+        );
+      }
+      throw err;
+    }
+  }
+
+  deleteProvider(providerId: string, force = true, signal?: AbortSignal) {
+    const suffix = force ? "?force=true" : "";
+    return this.requestJson<unknown>("DELETE", `/api/v1/model-providers/${encodeURIComponent(providerId)}${suffix}`, undefined, undefined, signal);
+  }
+
+  probeProvider(providerId: string, model?: string, signal?: AbortSignal) {
+    return this.requestJson<ProviderProbeResult>(
+      "POST",
+      `/api/v1/model-providers/${encodeURIComponent(providerId)}/probe`,
+      model ? { model } : {},
+      undefined,
+      signal,
+    );
+  }
+
+  refreshProviderModels(providerId: string, signal?: AbortSignal) {
+    return this.requestJson<{ models?: Array<{ id: string; display_name?: string }> }>(
+      "POST",
+      `/api/v1/model-providers/${encodeURIComponent(providerId)}/models/refresh`,
+      {},
+      undefined,
+      signal,
+    );
+  }
+
+  async discoverHarnesses(signal?: AbortSignal): Promise<HarnessCandidate[]> {
+    const res = await this.requestJson<unknown>("GET", "/api/v1/model-providers/harnesses/discover", undefined, undefined, signal);
+    if (res && typeof res === "object" && "candidates" in res && Array.isArray((res as { candidates?: unknown }).candidates)) {
+      return (res as { candidates: HarnessCandidate[] }).candidates;
+    }
+    return extractArray<HarnessCandidate>(res);
+  }
+
+  connectHarness(input: {
+    driver: string;
+    binary_path?: string;
+    channel?: string | null;
+    protocol: string;
+    display_name?: string;
+    home_path?: string;
+    launch_args?: string;
+    model?: string;
+    models?: string[];
+  }, signal?: AbortSignal) {
+    return this.requestJson<ModelProvider>("POST", "/api/v1/model-providers/harnesses/connect", input, undefined, signal);
+  }
+
+  getModelHealth(signal?: AbortSignal) {
+    return this.requestJson<ModelHealthSnapshot>("GET", "/api/v1/model-health", undefined, undefined, signal);
+  }
+
+  resetModelHealth(target?: { provider_instance_id?: string; model?: string }, signal?: AbortSignal) {
+    return this.requestJson<{ reset_count?: number }>("POST", "/api/v1/model-health/reset", target ?? {}, undefined, signal);
+  }
+
+  getModelCatalog(signal?: AbortSignal) {
+    return this.requestJson<ModelCatalogResponse>("GET", "/api/v1/model-catalog", undefined, undefined, signal);
+  }
+
+  previewModelResolution(input: { purpose: string; session_id?: string; agent_slug?: string }, signal?: AbortSignal) {
+    return this.requestJson<Record<string, unknown>>("POST", "/api/v1/model-resolution/preview", input, undefined, signal);
   }
 
   async listRoutes(signal?: AbortSignal): Promise<ModelRoute[]> {
@@ -292,11 +474,11 @@ export class LiuniumClient {
     try {
       return await this.requestJson<ModelRoute>("PUT", path, { candidates }, undefined, signal);
     } catch (err) {
-      if (err instanceof LiuniumApiError && err.status === 428) {
+      if (err instanceof LiuniumApiError && (err.status === 412 || err.status === 428)) {
         const routes = await this.listRoutes(signal);
         const existing = routes.find((r) => r.purpose.toLowerCase() === purpose.toLowerCase());
         const rev = String(existing?.revision ?? 0);
-        return this.requestJson<ModelRoute>("PUT", path, { candidates }, { "If-Match": rev }, signal);
+        return this.requestJson<ModelRoute>("PUT", path, { candidates }, { "If-Match": `"${rev}"` }, signal);
       }
       throw err;
     }
@@ -307,12 +489,31 @@ export class LiuniumClient {
     return extractArray<ModelInvocation>(res);
   }
 
-  async listMcpServers(signal?: AbortSignal): Promise<Array<Record<string, unknown>>> {
-    const res = await this.requestJson<unknown>("GET", "/api/v1/mcp/servers", undefined, undefined, signal);
-    return extractArray<Record<string, unknown>>(res);
+  // ── Skills & MCP ──────────────────────────────────────────────────────────
+
+  async listSkills(signal?: AbortSignal): Promise<SkillResource[]> {
+    const res = await this.requestJson<unknown>("GET", "/api/v1/tools/skills", undefined, undefined, signal);
+    return extractArray<SkillResource>(res);
   }
 
-  // ── TinaChat Wish Planning ────────────────────────────────────────────────
+  setSkillEnabled(skillId: string, enabled: boolean, signal?: AbortSignal) {
+    return this.requestJson<unknown>("PUT", `/api/v1/tools/skills/${encodeURIComponent(skillId)}`, { enabled }, undefined, signal);
+  }
+
+  async listMcpServers(signal?: AbortSignal): Promise<McpServer[]> {
+    const res = await this.requestJson<unknown>("GET", "/api/v1/mcp/servers", undefined, undefined, signal);
+    return extractArray<McpServer>(res);
+  }
+
+  setMcpServerEnabled(serverId: string, enabled: boolean, signal?: AbortSignal) {
+    return this.requestJson<unknown>("PUT", `/api/v1/mcp/servers/${encodeURIComponent(serverId)}`, { enabled }, undefined, signal);
+  }
+
+  testMcpServer(serverId: string, signal?: AbortSignal) {
+    return this.requestJson<Record<string, unknown>>("POST", `/api/v1/mcp/servers/${encodeURIComponent(serverId)}/test`, {}, undefined, signal);
+  }
+
+  // ── TinaChat Wish Planning (Explicit /wish only) ──────────────────────────
 
   registerTinaChatParticipant(payload: Record<string, unknown>, signal?: AbortSignal) {
     return this.requestJson<Record<string, unknown>>("POST", "/api/v1/tina-chat/participants", payload, undefined, signal);
@@ -322,7 +523,27 @@ export class LiuniumClient {
     return this.requestJson<Record<string, unknown>>("POST", "/api/v1/tina-chat/conversations", payload, undefined, signal);
   }
 
-  // ── Gateway: Read-only Filesystem Tree & Search ───────────────────────────
+  sendTinaChatMessage(conversationId: string, content: string, signal?: AbortSignal) {
+    return this.requestJson<Record<string, unknown>>(
+      "POST",
+      `/api/v1/tina-chat/conversations/${encodeURIComponent(conversationId)}/messages`,
+      { content },
+      undefined,
+      signal,
+    );
+  }
+
+  handoffTinaChat(conversationId: string, signal?: AbortSignal) {
+    return this.requestJson<Record<string, unknown>>(
+      "POST",
+      `/api/v1/tina-chat/conversations/${encodeURIComponent(conversationId)}/handoff`,
+      {},
+      undefined,
+      signal,
+    );
+  }
+
+  // ── Gateway: Filesystem Tree, File Search, Symbol Search & Read ──────────
 
   getFileTree(path = ".", depth = 2, includeHidden = false, signal?: AbortSignal) {
     const qs = new URLSearchParams({ path, depth: String(depth), include_hidden: String(includeHidden) });
@@ -332,6 +553,11 @@ export class LiuniumClient {
   searchFiles(query: string, limit = 50, signal?: AbortSignal) {
     const qs = new URLSearchParams({ q: query, limit: String(limit) });
     return this.requestJson<FileSearchResponse>("GET", `/client/v1/fs/search?${qs}`, undefined, undefined, signal);
+  }
+
+  searchSymbols(query: string, limit = 50, signal?: AbortSignal) {
+    const qs = new URLSearchParams({ q: query, limit: String(limit) });
+    return this.requestJson<SymbolSearchResponse>("GET", `/client/v1/fs/symbols?${qs}`, undefined, undefined, signal);
   }
 
   readFile(path: string, startLine?: number, endLine?: number, maxBytes = 65536, signal?: AbortSignal) {
@@ -368,16 +594,16 @@ export class LiuniumClient {
   }
 
   resizePty(ptyId: string, cols: number, rows: number, signal?: AbortSignal) {
-    return this.requestJson<{ ok: boolean }>("POST", `/client/v1/pty/${ptyId}/resize`, { cols, rows }, undefined, signal);
+    return this.requestJson<{ ok: boolean }>("POST", `/client/v1/pty/${encodeURIComponent(ptyId)}/resize`, { cols, rows }, undefined, signal);
   }
 
   closePty(ptyId: string, signal?: AbortSignal) {
-    return this.requestJson<{ ok: boolean }>("DELETE", `/client/v1/pty/${ptyId}`, undefined, undefined, signal);
+    return this.requestJson<{ ok: boolean }>("DELETE", `/client/v1/pty/${encodeURIComponent(ptyId)}`, undefined, undefined, signal);
   }
 
   ptyWebSocketUrl(ptyId: string): string {
     const wsBase = this.baseUrl.replace(/^http:/i, "ws:").replace(/^https:/i, "wss:");
     const qs = this.hostControlToken ? `?token=${encodeURIComponent(this.hostControlToken)}` : "";
-    return `${wsBase}/client/v1/pty/${ptyId}/ws${qs}`;
+    return `${wsBase}/client/v1/pty/${encodeURIComponent(ptyId)}/ws${qs}`;
   }
 }

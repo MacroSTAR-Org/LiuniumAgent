@@ -121,4 +121,67 @@ public sealed class BuiltinToolsTests : IDisposable
             try { Directory.Delete(outsideDir, true); } catch { }
         }
     }
+
+    [Fact]
+    public async Task Manifest_HasAll18Tools_AndAliasesRespectApprovalAndPathGuard()
+    {
+        var manifest = ToolManifestBuilder.Build();
+        Assert.Equal(18, manifest.Tools.Count);
+
+        var expectedIds = new[]
+        {
+            "read_file", "list_dir", "search_text", "find_files", "write_file", "edit_file",
+            "run_command", "git_status", "git_diff", "git_log", "git_commit",
+            "ls", "stat", "file_search", "replace_lines", "insert_line", "delete_line", "shell"
+        };
+        foreach (var id in expectedIds)
+            Assert.Contains(manifest.Tools, t => t.Id == id);
+
+        foreach (var mutating in new[] { "replace_lines", "insert_line", "delete_line", "shell" })
+        {
+            var entry = manifest.Tools.Single(t => t.Id == mutating);
+            Assert.True(entry.MutatesWorkspace, mutating);
+            Assert.True(entry.RequiresApproval, mutating);
+        }
+
+        // Write seed file and exercise read/edit aliases.
+        await File.WriteAllTextAsync(Path.Combine(_root, "lines.txt"), "one\ntwo\nthree\n");
+
+        var lsResp = await _tools.ExecuteAsync(Req("ls", new { path = "." }), CancellationToken.None);
+        Assert.True(lsResp.IsSuccess, lsResp.Error);
+
+        var statResp = await _tools.ExecuteAsync(Req("stat", new { path = "lines.txt" }), CancellationToken.None);
+        Assert.True(statResp.IsSuccess, statResp.Error);
+
+        var fSearchResp = await _tools.ExecuteAsync(Req("file_search", new { query = "two" }), CancellationToken.None);
+        Assert.True(fSearchResp.IsSuccess, fSearchResp.Error);
+
+        // Unapproved mutating aliases must be blocked.
+        Assert.False((await _tools.ExecuteAsync(Req("replace_lines", new { path = "lines.txt", start_line = 2, end_line = 2, content = "TWO" }, approved: false), CancellationToken.None)).IsSuccess);
+        Assert.False((await _tools.ExecuteAsync(Req("insert_line", new { path = "lines.txt", line = 1, content = "zero" }, approved: false), CancellationToken.None)).IsSuccess);
+        Assert.False((await _tools.ExecuteAsync(Req("delete_line", new { path = "lines.txt", line = 1 }, approved: false), CancellationToken.None)).IsSuccess);
+        Assert.False((await _tools.ExecuteAsync(Req("shell", new { command = "echo blocked" }, approved: false), CancellationToken.None)).IsSuccess);
+
+        // Approved line edit round-trip.
+        var rep = await _tools.ExecuteAsync(Req("replace_lines", new { path = "lines.txt", start_line = 2, end_line = 2, content = "TWO" }), CancellationToken.None);
+        Assert.True(rep.IsSuccess, rep.Error);
+        var ins = await _tools.ExecuteAsync(Req("insert_line", new { path = "lines.txt", line = 1, content = "zero" }), CancellationToken.None);
+        Assert.True(ins.IsSuccess, ins.Error);
+        var del = await _tools.ExecuteAsync(Req("delete_line", new { path = "lines.txt", line = 4 }), CancellationToken.None);
+        Assert.True(del.IsSuccess, del.Error);
+
+        var updated = await File.ReadAllTextAsync(Path.Combine(_root, "lines.txt"));
+        Assert.Contains("zero", updated);
+        Assert.Contains("TWO", updated);
+        Assert.DoesNotContain("three", updated);
+
+        var shOk = await _tools.ExecuteAsync(Req("shell", new { command = "echo alias-ok", timeout_seconds = 5 }), CancellationToken.None);
+        Assert.True(shOk.IsSuccess, shOk.Error);
+        Assert.Contains("alias-ok", shOk.Result!.Value.GetProperty("stdout").GetString());
+
+        // PathGuard check on alias.
+        var escape = await _tools.ExecuteAsync(Req("stat", new { path = "../outside.txt" }), CancellationToken.None);
+        Assert.False(escape.IsSuccess);
+        Assert.StartsWith("path_out_of_bounds:", escape.Error);
+    }
 }
