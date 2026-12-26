@@ -93,26 +93,45 @@ public sealed class KernelSupervisor : IAsyncDisposable
         var dbPath = AgentPaths.DatabaseFile(options.DataRoot);
         var mcpConfig = options.McpConfigPath ?? AgentPaths.McpConfigFile(options.DataRoot);
 
-        var dotnetHost = ResolveDotnetExecutable();
-        var psi = new ProcessStartInfo(dotnetHost)
+        var isDll = kernelDll.EndsWith(".dll", StringComparison.OrdinalIgnoreCase);
+        ProcessStartInfo psi;
+        if (isDll)
         {
-            WorkingDirectory = options.WorkspaceRoot,
-            UseShellExecute = false,
-            RedirectStandardOutput = true,
-            RedirectStandardError = true,
-            StandardOutputEncoding = Encoding.UTF8,
-            StandardErrorEncoding = Encoding.UTF8,
-            CreateNoWindow = true
-        };
-        psi.ArgumentList.Add(kernelDll);
+            var dotnetHost = ResolveDotnetExecutable();
+            psi = new ProcessStartInfo(dotnetHost)
+            {
+                WorkingDirectory = options.WorkspaceRoot,
+                UseShellExecute = false,
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+                StandardOutputEncoding = Encoding.UTF8,
+                StandardErrorEncoding = Encoding.UTF8,
+                CreateNoWindow = true
+            };
+            psi.ArgumentList.Add(kernelDll);
 
-        // Ensure framework-dependent apphosts spawned by the kernel (e.g. LiuniumAgent.ToolHost)
-        // can locate user-local .NET installs such as ~/.dotnet even when DOTNET_ROOT is unset.
-        if (string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("DOTNET_ROOT")))
+            // Ensure framework-dependent apphosts spawned by the kernel (e.g. LiuniumAgent.ToolHost)
+            // can locate user-local .NET installs such as ~/.dotnet even when DOTNET_ROOT is unset.
+            if (string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("DOTNET_ROOT")))
+            {
+                var dotnetDir = ResolveDotnetRoot(dotnetHost);
+                if (!string.IsNullOrWhiteSpace(dotnetDir))
+                    psi.Environment["DOTNET_ROOT"] = dotnetDir;
+            }
+        }
+        else
         {
-            var dotnetDir = ResolveDotnetRoot(dotnetHost);
-            if (!string.IsNullOrWhiteSpace(dotnetDir))
-                psi.Environment["DOTNET_ROOT"] = dotnetDir;
+            // Self-contained bundled native executable — no host .NET runtime required.
+            psi = new ProcessStartInfo(kernelDll)
+            {
+                WorkingDirectory = options.WorkspaceRoot,
+                UseShellExecute = false,
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+                StandardOutputEncoding = Encoding.UTF8,
+                StandardErrorEncoding = Encoding.UTF8,
+                CreateNoWindow = true
+            };
         }
 
         psi.Environment["ASPNETCORE_URLS"] = baseUrl;

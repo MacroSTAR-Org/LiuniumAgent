@@ -1,0 +1,232 @@
+name: release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Release version tag (e.g. v0.1.0)"
+        required: false
+        default: "v0.1.0"
+      publish_release:
+        description: "Create/update GitHub Release with built bundles"
+        type: boolean
+        required: false
+        default: true
+
+permissions:
+  contents: write
+
+env:
+  DOTNET_NOLOGO: "true"
+  DOTNET_CLI_TELEMETRY_OPTOUT: "true"
+  DOTNET_SKIP_FIRST_TIME_EXPERIENCE: "true"
+
+jobs:
+  build-bundles:
+    name: build (${{ matrix.rid }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - rid: linux-x64
+            os: ubuntu-latest
+            archive: tar.gz
+          - rid: osx-arm64
+            os: macos-14
+            archive: tar.gz
+          - rid: osx-x64
+            os: macos-13
+            archive: tar.gz
+          - rid: win-x64
+            os: windows-latest
+            archive: zip
+
+    steps:
+      - name: Checkout LiuniumAgent
+        uses: actions/checkout@v4
+        with:
+          path: LiuniumAgent
+
+      - name: Checkout Liunium kernel
+        uses: actions/checkout@v4
+        with:
+          repository: MacroSTAR-Org/Liunium
+          ref: main
+          # For private repos set repository secret LIUNIUM_REPO_TOKEN (PAT with contents:read on Liunium).
+          # When both repos are public, github.token works automatically.
+          token: ${{ secrets.LIUNIUM_REPO_TOKEN || github.token }}
+          path: Liunium
+
+      - name: Setup .NET 11
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "11.0.100"
+
+      - name: Resolve version
+        id: ver
+        shell: bash
+        run: |
+          if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
+            TAG="${GITHUB_REF#refs/tags/}"
+          elif [[ -n "${{ github.event.inputs.version }}" ]]; then
+            TAG="${{ github.event.inputs.version }}"
+          else
+            TAG="v0.1.0-ci.${GITHUB_RUN_NUMBER}"
+          fi
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+          echo "num=${TAG#v}" >> "$GITHUB_OUTPUT"
+
+      - name: Pack Liunium local NuGet packages
+        shell: bash
+        run: |
+          mkdir -p Liunium/artifacts/packages
+          dotnet pack Liunium/Abstractions/Liunium.Abstractions.csproj -c Release -o Liunium/artifacts/packages
+          dotnet pack Liunium/Contracts/Liunium.Contracts.csproj -c Release -o Liunium/artifacts/packages
+
+      - name: Publish self-contained kernel, toolhost, and CLI (${{ matrix.rid }})
+        shell: bash
+        run: |
+          RID="${{ matrix.rid }}"
+          STAGE="dist/liunium-agent-${RID}"
+          rm -rf "$STAGE"
+          mkdir -p "$STAGE/bin" "$STAGE/toolhost" "$STAGE/kernel" "$STAGE/config" "$STAGE/plugins"
+
+          dotnet publish Liunium/Api/Liunium.Api.csproj \
+            -c Release -r "$RID" --self-contained true \
+            -p:PublishSingleFile=false \
+            -o "$STAGE/kernel"
+
+          dotnet publish LiuniumAgent/src/LiuniumAgent.ToolHost/LiuniumAgent.ToolHost.csproj \
+            -c Release -r "$RID" --self-contained true \
+            -p:PublishSingleFile=false \
+            -o "$STAGE/toolhost"
+
+          dotnet publish LiuniumAgent/src/LiuniumAgent.Cli/LiuniumAgent.Cli.csproj \
+            -c Release -r "$RID" --self-contained true \
+            -p:PublishSingleFile=false \
+            -o "$STAGE/bin"
+
+          cp LiuniumAgent/config/coding-agent-pack.json "$STAGE/config/"
+          cp -r LiuniumAgent/plugins/magpie-agent-liunium "$STAGE/plugins/"
+          cp LiuniumAgent/LICENSE.GPL-3.0-or-later LiuniumAgent/NOTICE LiuniumAgent/README.md "$STAGE/"
+          echo "${{ steps.ver.outputs.tag }}" > "$STAGE/VERSION"
+
+          if [[ "$RID" == win-* ]]; then
+            cat > "$STAGE/liunium-agent.cmd" << 'EOF'
+          @echo off
+          "%~dp0bin\liunium-agent.exe" %*
+          EOF
+          else
+            cat > "$STAGE/liunium-agent" << 'EOF'
+          #!/usr/bin/env bash
+          set -euo pipefail
+          SOURCE="${BASH_SOURCE[0]}"
+          while [ -h "$SOURCE" ]; do
+            DIR="$(cd -P "$(dirname "$SOURCE")" && pwd)"
+            SOURCE="$(readlink "$SOURCE")"
+            [[ "$SOURCE" != /* ]] && SOURCE="$DIR/$SOURCE"
+          done
+          ROOT="$(cd -P "$(dirname "$SOURCE")" && pwd)"
+          exec "$ROOT/bin/liunium-agent" "$@"
+          EOF
+            chmod +x "$STAGE/liunium-agent" "$STAGE/bin/liunium-agent" "$STAGE/toolhost/LiuniumAgent.ToolHost" "$STAGE/kernel/Liunium.Api"
+          fi
+
+      - name: Smoke test bundled CLI (doctor)
+        shell: bash
+        run: |
+          RID="${{ matrix.rid }}"
+          STAGE="dist/liunium-agent-${RID}"
+          if [[ "$RID" == win-* ]]; then
+            "$STAGE/bin/liunium-agent.exe" --help
+          else
+            "$STAGE/liunium-agent" --help
+            "$STAGE/liunium-agent" doctor --data-root "/tmp/liunium-smoke-data" --workspace "$PWD"
+          fi
+
+      - name: Archive bundle
+        shell: bash
+        run: |
+          RID="${{ matrix.rid }}"
+          mkdir -p artifacts
+          if [[ "${{ matrix.archive }}" == "zip" ]]; then
+            pwsh -NoProfile -Command "Compress-Archive -Path 'dist/liunium-agent-${RID}' -DestinationPath 'artifacts/liunium-agent-${RID}.zip' -Force"
+          else
+            tar -czf "artifacts/liunium-agent-${RID}.tar.gz" -C dist "liunium-agent-${RID}"
+          fi
+
+      - name: Upload bundle artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: bundle-${{ matrix.rid }}
+          path: artifacts/liunium-agent-${{ matrix.rid }}.*
+          if-no-files-found: error
+
+  publish-release:
+    name: publish GitHub Release
+    needs: build-bundles
+    if: startsWith(github.ref, 'refs/tags/v') || inputs.publish_release == true
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout LiuniumAgent scripts
+        uses: actions/checkout@v4
+
+      - name: Download all bundles
+        uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+          merge-multiple: true
+
+      - name: Copy install scripts & compute SHA256SUMS
+        shell: bash
+        run: |
+          cp scripts/install.sh scripts/install.ps1 artifacts/
+          cd artifacts
+          sha256sum liunium-agent-*.tar.gz liunium-agent-*.zip install.sh install.ps1 > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+
+      - name: Determine release tag
+        id: tag
+        shell: bash
+        run: |
+          if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
+            TAG="${GITHUB_REF#refs/tags/}"
+          else
+            TAG="${{ github.event.inputs.version || 'v0.1.0' }}"
+          fi
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.tag.outputs.tag }}
+          name: LiuniumAgent ${{ steps.tag.outputs.tag }}
+          make_latest: "true"
+          generate_release_notes: true
+          files: |
+            artifacts/liunium-agent-*.tar.gz
+            artifacts/liunium-agent-*.zip
+            artifacts/install.sh
+            artifacts/install.ps1
+            artifacts/SHA256SUMS.txt
+          body: |
+            ## 一键安装（免装 .NET SDK）
+
+            ### macOS / Linux
+            ```bash
+            curl -fsSL https://github.com/MacroSTAR-Org/LiuniumAgent/releases/latest/download/install.sh | bash
+            ```
+
+            ### Windows (PowerShell)
+            ```powershell
+            irm https://github.com/MacroSTAR-Org/LiuniumAgent/releases/latest/download/install.ps1 | iex
+            ```
+
+            ### 一键启动
+            ```bash
+            liunium-agent doctor
+            liunium-agent start
+            ```

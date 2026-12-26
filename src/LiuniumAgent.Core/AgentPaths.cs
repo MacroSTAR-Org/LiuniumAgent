@@ -51,13 +51,34 @@ public static class AgentPaths
     public static string LogsDirectory(string dataRoot) => Path.Combine(dataRoot, "logs");
 
     /// <summary>
-    /// Locates the frozen Liunium.Api.dll without modifying the upstream repository.
+    /// Locates the frozen Liunium.Api kernel — preferring a bundled self-contained
+    /// executable (<c>kernel/Liunium.Api[.exe]</c>) for end-user releases, then falling
+    /// back to <c>Liunium.Api.dll</c> in sibling dev builds.
     /// </summary>
     public static string? LocateKernelDll(string? configuredPath = null)
     {
-        foreach (var candidate in EnumerateCandidates(configuredPath, Environment.GetEnvironmentVariable(KernelDllEnvVar),
+        var exeName = OperatingSystem.IsWindows() ? "Liunium.Api.exe" : "Liunium.Api";
+        var candidates = new List<string>();
+        if (!string.IsNullOrWhiteSpace(configuredPath)) candidates.Add(configuredPath);
+        var env = Environment.GetEnvironmentVariable(KernelDllEnvVar);
+        if (!string.IsNullOrWhiteSpace(env)) candidates.Add(env);
+
+        // Bundled self-contained layout (next to bin/, or directly under AppContext.BaseDirectory).
+        candidates.Add(Path.Combine(AppContext.BaseDirectory, "kernel", exeName));
+        candidates.Add(Path.Combine(AppContext.BaseDirectory, "kernel", "Liunium.Api.dll"));
+        var parent = Directory.GetParent(AppContext.BaseDirectory.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar));
+        if (parent is not null)
+        {
+            candidates.Add(Path.Combine(parent.FullName, "kernel", exeName));
+            candidates.Add(Path.Combine(parent.FullName, "kernel", "Liunium.Api.dll"));
+        }
+
+        // Dev layout: sibling Liunium repo.
+        candidates.AddRange(EnumerateCandidates(null, null,
             Path.Combine("Api", "bin", "Release", "net11.0", "Liunium.Api.dll"),
-            Path.Combine("Api", "bin", "Debug", "net11.0", "Liunium.Api.dll")))
+            Path.Combine("Api", "bin", "Debug", "net11.0", "Liunium.Api.dll")));
+
+        foreach (var candidate in candidates)
         {
             if (File.Exists(candidate))
                 return Path.GetFullPath(candidate);
@@ -106,8 +127,12 @@ public static class AgentPaths
         var env = Environment.GetEnvironmentVariable(ToolHostEnvVar);
         if (!string.IsNullOrWhiteSpace(env)) candidates.Add(env);
 
-        // Next to the running CLI / Core binary.
+        // Next to the running CLI / Core binary, or in bundled toolhost/ directory.
         candidates.Add(Path.Combine(AppContext.BaseDirectory, exeName));
+        candidates.Add(Path.Combine(AppContext.BaseDirectory, "toolhost", exeName));
+        var parent = Directory.GetParent(AppContext.BaseDirectory.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar));
+        if (parent is not null)
+            candidates.Add(Path.Combine(parent.FullName, "toolhost", exeName));
 
         // Walk up to find src/LiuniumAgent.ToolHost/bin/{Release|Debug}/net11.0/
         for (var dir = new DirectoryInfo(AppContext.BaseDirectory); dir is not null; dir = dir.Parent)

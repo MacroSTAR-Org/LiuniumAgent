@@ -116,24 +116,49 @@ public static class Program
         switch (command)
         {
             case "chat":
+            case "start":
             {
                 var bunPath = ResolveBunExecutable();
                 var tuiEntry = LocateTuiEntry();
-                if (bunPath is null || tuiEntry is null)
+                if (bunPath is not null && tuiEntry is not null)
                 {
-                    Console.Error.WriteLine(ConsoleRenderer.Red("Cannot start OpenTUI client: missing 'bun' or 'clients/tui/src/index.tsx'."));
-                    Console.Error.WriteLine("Run './start.sh doctor' to inspect runtime dependencies.");
-                    return 1;
+                    await using var gateway = await GatewayHost.StartAsync(new GatewayOptions
+                    {
+                        KernelBaseUrl = supervisor.BaseUrl,
+                        HostControlToken = supervisor.HostControlToken,
+                        WorkspaceRoot = workspace
+                    }, cts.Token).ConfigureAwait(false);
+
+                    return await LaunchTuiAsync(bunPath, tuiEntry, gateway.BaseUrl, supervisor.HostControlToken, workspace, mode, cts.Token).ConfigureAwait(false);
                 }
 
-                await using var gateway = await GatewayHost.StartAsync(new GatewayOptions
+                // Self-contained release bundle without Bun/TUI: fall back cleanly to loopback gateway mode.
+                if (command == "start")
                 {
-                    KernelBaseUrl = supervisor.BaseUrl,
-                    HostControlToken = supervisor.HostControlToken,
-                    WorkspaceRoot = workspace
-                }, cts.Token).ConfigureAwait(false);
+                    await using var gateway = await GatewayHost.StartAsync(new GatewayOptions
+                    {
+                        KernelBaseUrl = supervisor.BaseUrl,
+                        HostControlToken = supervisor.HostControlToken,
+                        WorkspaceRoot = workspace
+                    }, cts.Token).ConfigureAwait(false);
 
-                return await LaunchTuiAsync(bunPath, tuiEntry, gateway.BaseUrl, supervisor.HostControlToken, workspace, mode, cts.Token).ConfigureAwait(false);
+                    Console.WriteLine(JsonSerializer.Serialize(new
+                    {
+                        kernel_url = supervisor.BaseUrl,
+                        gateway_url = gateway.BaseUrl,
+                        workspace,
+                        mode,
+                        note = "Started headless loopback gateway (install Bun for the interactive TUI)."
+                    }, new JsonSerializerOptions { WriteIndented = true }));
+
+                    try { await Task.Delay(Timeout.Infinite, cts.Token).ConfigureAwait(false); }
+                    catch (OperationCanceledException) { }
+                    return 0;
+                }
+
+                Console.Error.WriteLine(ConsoleRenderer.Red("Cannot start OpenTUI client: missing 'bun' or 'clients/tui/src/index.tsx'."));
+                Console.Error.WriteLine("Use 'liunium-agent start' or 'liunium-agent gateway' for headless mode, or run 'liunium-agent doctor'.");
+                return 1;
             }
             case "desktop":
             {
@@ -369,11 +394,11 @@ public static class Program
         Console.WriteLine($"  kernel_dll:   {kernelDll ?? "MISSING"}");
         Console.WriteLine($"  agent_pack:   {packPath ?? "MISSING"}");
         Console.WriteLine($"  tool_host:    {toolHost ?? "MISSING"}");
-        Console.WriteLine($"  bun_runtime:  {bunPath ?? "MISSING"}");
-        Console.WriteLine($"  tui_client:   {tuiEntry ?? "MISSING"}");
+        Console.WriteLine($"  bun_runtime:  {bunPath ?? "OPTIONAL (not installed; needed only for TUI)"}");
+        Console.WriteLine($"  tui_client:   {tuiEntry ?? "OPTIONAL (not bundled in CLI release)"}");
         Console.WriteLine($"  sandbox:      {sandbox.Backend} (available={sandbox.Available}) - {sandbox.Details}");
 
-        return (kernelDll is not null && packPath is not null && toolHost is not null && bunPath is not null && tuiEntry is not null) ? 0 : 1;
+        return (kernelDll is not null && packPath is not null && toolHost is not null) ? 0 : 1;
     }
 
     private static string? ResolveBunExecutable()
@@ -459,6 +484,7 @@ public static class Program
               liunium-agent [command] [options]
 
             Commands:
+              start           One-click start (TUI if Bun is available, else loopback gateway)
               chat            Launch kernel + loopback gateway + OpenCode-grade TUI (default)
               desktop         Launch kernel + TinadecGateway + Electron desktop app
               gateway         Launch kernel + loopback gateway (headless JSON output)
