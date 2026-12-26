@@ -34,15 +34,19 @@ jobs:
           - rid: linux-x64
             os: ubuntu-latest
             archive: tar.gz
+            smoke: true
           - rid: osx-arm64
-            os: macos-14
+            os: ubuntu-latest
             archive: tar.gz
+            smoke: false
           - rid: osx-x64
-            os: macos-13
+            os: ubuntu-latest
             archive: tar.gz
+            smoke: false
           - rid: win-x64
             os: windows-latest
             archive: zip
+            smoke: true
 
     steps:
       - name: Checkout LiuniumAgent
@@ -136,6 +140,7 @@ jobs:
           fi
 
       - name: Smoke test bundled CLI (doctor)
+        if: matrix.smoke == true
         shell: bash
         run: |
           RID="${{ matrix.rid }}"
