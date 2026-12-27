@@ -407,9 +407,12 @@ public static class Program
         if (!string.IsNullOrWhiteSpace(envBun) && File.Exists(envBun))
             return envBun;
 
+        var isWindows = OperatingSystem.IsWindows();
+        var exeName = isWindows ? "bun.exe" : "bun";
+
         foreach (var candidate in new[]
         {
-            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".bun", "bin", OperatingSystem.IsWindows() ? "bun.exe" : "bun"),
+            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".bun", "bin", exeName),
             "/usr/local/bun/bin/bun",
             "/opt/homebrew/bin/bun",
             "/usr/local/bin/bun",
@@ -419,24 +422,88 @@ public static class Program
             if (File.Exists(candidate)) return candidate;
         }
 
+        var pathDirs = (Environment.GetEnvironmentVariable("PATH") ?? string.Empty)
+            .Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries);
+
+        foreach (var rawDir in pathDirs)
+        {
+            var dir = rawDir.Trim().Trim('"');
+            if (dir.Length == 0) continue;
+
+            var direct = Path.Combine(dir, exeName);
+            if (File.Exists(direct)) return direct;
+
+            if (isWindows)
+            {
+                var npmBun = Path.Combine(dir, "node_modules", "bun", "bin", "bun.exe");
+                if (File.Exists(npmBun)) return npmBun;
+            }
+        }
+
+        if (isWindows)
+        {
+            var appDataNpmBun = Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
+                "npm", "node_modules", "bun", "bin", "bun.exe");
+            if (File.Exists(appDataNpmBun)) return appDataNpmBun;
+        }
+
         return null;
     }
 
     private static string? LocateRepoRoot()
     {
+        var envRepo = Environment.GetEnvironmentVariable("LIUNIUM_AGENT_REPO");
+        if (!string.IsNullOrWhiteSpace(envRepo))
+        {
+            try
+            {
+                var repo = Path.GetFullPath(envRepo.Trim().Trim('"'));
+                if (LooksLikeRepoRoot(repo)) return repo;
+            }
+            catch
+            {
+            }
+        }
+
         foreach (var start in new[] { AppContext.BaseDirectory, Environment.CurrentDirectory })
         {
             for (var dir = new DirectoryInfo(start); dir is not null; dir = dir.Parent)
             {
-                if (File.Exists(Path.Combine(dir.FullName, "LiuniumAgent.slnx")))
+                if (LooksLikeRepoRoot(dir.FullName))
                     return dir.FullName;
             }
         }
+
+        var userProfile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        if (!string.IsNullOrWhiteSpace(userProfile))
+        {
+            foreach (var candidate in new[]
+            {
+                Path.Combine(userProfile, "Documents", "LiuniumAgent"),
+                Path.Combine(userProfile, "source", "repos", "LiuniumAgent"),
+                Path.Combine(userProfile, "LiuniumAgent")
+            })
+            {
+                if (LooksLikeRepoRoot(candidate)) return candidate;
+            }
+        }
+
         return null;
     }
 
+    private static bool LooksLikeRepoRoot(string path) =>
+        Directory.Exists(path)
+        && (File.Exists(Path.Combine(path, "LiuniumAgent.slnx"))
+            || File.Exists(Path.Combine(path, "clients", "tui", "src", "index.tsx"))
+            || Directory.Exists(Path.Combine(path, "apps", "desktop")));
+
     private static string? LocateTuiEntry()
     {
+        var envTui = Environment.GetEnvironmentVariable("LIUNIUM_TUI_ENTRY");
+        if (!string.IsNullOrWhiteSpace(envTui) && File.Exists(envTui))
+            return Path.GetFullPath(envTui);
+
         var root = LocateRepoRoot();
         if (root is not null)
         {
@@ -505,6 +572,11 @@ public static class Program
               --data-root <dir>   Persistent data root (default: ~/.config/liunium-agent)
               --mode <slug>       Mode slug override (solo|team|plan|review)
               --port <n>          Preferred loopback kernel port
+
+            Environment:
+              BUN_BIN                  Override path to the bun executable
+              LIUNIUM_AGENT_REPO       Override path to the LiuniumAgent source checkout
+              LIUNIUM_TUI_ENTRY        Override path to clients/tui/src/index.tsx
             """);
     }
 }
