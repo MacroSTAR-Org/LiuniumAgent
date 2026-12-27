@@ -37,6 +37,10 @@ public sealed class EndToEndClosedLoopTests : IDisposable
         return (data, ws);
     }
 
+    /// <summary>A shell command that blocks for roughly the requested seconds on both cmd.exe and /bin/sh.</summary>
+    private static string LongRunningCommand(int seconds) =>
+        OperatingSystem.IsWindows() ? $"ping -n {seconds} 127.0.0.1 > nul" : $"sleep {seconds}";
+
     private static async Task<Guid> SeedMockRoutesAsync(LiuniumApiClient api, string baseUrl, string primaryModel = "backup-healthy", string? fallbackModel = null)
     {
         var provider = await api.CreateProviderAsync(
@@ -153,7 +157,7 @@ public sealed class EndToEndClosedLoopTests : IDisposable
         }
 
         // 5. Command timeout kills process tree
-        var timeout = await CallAsync("run_command", new { command = "sleep 20", timeout_seconds = 1 });
+        var timeout = await CallAsync("run_command", new { command = LongRunningCommand(20), timeout_seconds = 1 });
         Assert.False(timeout.IsSuccess);
         Assert.StartsWith("timeout:", timeout.Error);
 

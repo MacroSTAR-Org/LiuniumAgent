@@ -90,6 +90,7 @@ export interface AgentTemplate {
 
 export interface SkillResource {
   id?: string;
+  resource_id?: string;
   name?: string;
   slug?: string;
   description?: string;

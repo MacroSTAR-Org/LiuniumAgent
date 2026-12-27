@@ -280,11 +280,11 @@ export function DialogSkill(props: { width: number; height: number; onClose: () 
   const store = useStore();
   const options = createMemo<DialogSelectOption<string>[]>(() =>
     store.state.skills.map((sk) => ({
-      id: String(sk.id ?? sk.name),
-      label: sk.name ?? sk.slug ?? String(sk.id),
+      id: String(sk.resource_id ?? sk.id ?? sk.name),
+      label: sk.name ?? sk.slug ?? String(sk.resource_id ?? sk.id),
       badge: `${sk.scope ?? "builtin"} r:${sk.rank ?? 900}${sk.shadowed_by ? ` shadowed:${sk.shadowed_by}` : ""}`,
       description: sk.description ?? "",
-      value: String(sk.id ?? sk.name),
+      value: String(sk.resource_id ?? sk.id ?? sk.name),
     })),
   );
   return (
@@ -296,7 +296,7 @@ export function DialogSkill(props: { width: number; height: number; onClose: () 
       height={props.height}
       onClose={props.onClose}
       onSelect={(opt) => {
-        const sk = store.state.skills.find((x) => String(x.id ?? x.name) === opt.value);
+        const sk = store.state.skills.find((x) => String(x.resource_id ?? x.id ?? x.name) === opt.value);
         void store.toggleSkill(opt.value, sk?.enabled === false);
       }}
     />

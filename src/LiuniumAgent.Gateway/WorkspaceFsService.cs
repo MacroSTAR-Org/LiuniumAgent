@@ -264,7 +264,10 @@ public sealed class WorkspaceFsService
         {
             var sliced = Encoding.UTF8.GetBytes(content);
             var safeLen = cap;
+            // Back off over continuation bytes and then drop a trailing multi-byte lead byte whose
+            // continuations were cut away, so the truncated content never ends in U+FFFD.
             while (safeLen > 0 && (sliced[safeLen - 1] & 0xC0) == 0x80) safeLen--;
+            if (safeLen > 0 && sliced[safeLen - 1] >= 0xC0) safeLen--;
             content = Encoding.UTF8.GetString(sliced, 0, safeLen);
             truncated = true;
         }

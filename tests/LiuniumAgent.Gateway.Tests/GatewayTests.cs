@@ -169,6 +169,65 @@ public sealed class GatewayTests : IDisposable
     }
 
     [Fact]
+    public async Task Fs_Read_Truncation_DoesNotSplitMultiByteUtf8Sequence()
+    {
+        // 300 x U+00E9 => 600 bytes; a 257-byte cap used to cut a 2-byte sequence in half and emit U+FFFD.
+        await File.WriteAllTextAsync(Path.Combine(_ws, "unicode.txt"), new string('\u00E9', 300), new UTF8Encoding(false));
+
+        await using var gw = await GatewayHost.StartAsync(new GatewayOptions
+        {
+            KernelBaseUrl = "http://127.0.0.1:1",
+            HostControlToken = Token,
+            WorkspaceRoot = _ws
+        });
+        using var http = AuthedClient(gw.BaseUrl);
+
+        var dto = await http.GetFromJsonAsync<JsonElement>("/client/v1/fs/read?path=unicode.txt&max_bytes=257");
+        Assert.True(dto.GetProperty("truncated").GetBoolean());
+        var content = dto.GetProperty("content").GetString();
+        Assert.NotNull(content);
+        Assert.Equal(new string('\u00E9', 128), content);
+        Assert.DoesNotContain('\uFFFD', content);
+    }
+
+    [Fact]
+    public async Task Gateway_BindsEphemeralPort_AndReportsActualBoundPort()
+    {
+        await using var gw = await GatewayHost.StartAsync(new GatewayOptions
+        {
+            KernelBaseUrl = "http://127.0.0.1:1",
+            HostControlToken = Token,
+            WorkspaceRoot = _ws
+        });
+
+        Assert.True(gw.Port > 0, $"Expected a real bound port, got {gw.Port}");
+        Assert.Equal($"http://127.0.0.1:{gw.Port}", gw.BaseUrl);
+
+        using var http = AuthedClient(gw.BaseUrl);
+        using var resp = await http.GetAsync("/client/v1/fs/tree?depth=1");
+        Assert.True(resp.IsSuccessStatusCode, $"HTTP {(int)resp.StatusCode}");
+    }
+
+    [Fact]
+    public async Task Pty_OnWindows_ReturnsGuardedUnsupportedError()
+    {
+        if (!OperatingSystem.IsWindows()) return;
+
+        await using var gw = await GatewayHost.StartAsync(new GatewayOptions
+        {
+            KernelBaseUrl = "http://127.0.0.1:1",
+            HostControlToken = Token,
+            WorkspaceRoot = _ws
+        });
+        using var http = AuthedClient(gw.BaseUrl);
+
+        using var createResp = await http.PostAsJsonAsync("/client/v1/pty", new { session_id = "sess-win", cols = 80, rows = 24 });
+        Assert.Equal(HttpStatusCode.NotImplemented, createResp.StatusCode);
+        var body = await createResp.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal("pty_unsupported", body.GetProperty("code").GetString());
+    }
+
+    [Fact]
     public async Task Pty_RealOsPseudoTerminal_WebSocketIo_Resize_AndCredentialStrip()
     {
         if (OperatingSystem.IsWindows()) return;

@@ -82,9 +82,30 @@ public sealed class BuiltinToolsTests : IDisposable
         Assert.True(ok.IsSuccess, ok.Error);
         Assert.Contains("hello-liunium", ok.Result!.Value.GetProperty("stdout").GetString());
 
-        var timedOut = await _tools.ExecuteAsync(Req("run_command", new { command = "sleep 15", timeout_seconds = 1 }), CancellationToken.None);
+        // A long-running command that works in both cmd.exe and /bin/sh (no `sleep` on Windows).
+        var longRunning = OperatingSystem.IsWindows() ? "ping -n 15 127.0.0.1 > nul" : "sleep 15";
+
+        var timedOut = await _tools.ExecuteAsync(Req("run_command", new { command = longRunning, timeout_seconds = 1 }), CancellationToken.None);
         Assert.False(timedOut.IsSuccess);
         Assert.StartsWith("timeout:", timedOut.Error);
+    }
+
+    [Fact]
+    public async Task ReadFile_Truncation_DoesNotSplitMultiByteUtf8Sequence()
+    {
+        // 300 x U+00E9 => 600 bytes; every even offset is a 2-byte lead (0xC3). Cutting at 257 bytes
+        // used to leave a lone lead byte, which decoded into a trailing U+FFFD.
+        var content = new string('\u00E9', 300);
+        await File.WriteAllTextAsync(Path.Combine(_root, "unicode.txt"), content, new System.Text.UTF8Encoding(false));
+
+        var resp = await _tools.ExecuteAsync(Req("read_file", new { path = "unicode.txt", max_bytes = 257 }), CancellationToken.None);
+        Assert.True(resp.IsSuccess, resp.Error);
+        var result = resp.Result!.Value;
+        Assert.True(result.GetProperty("truncated").GetBoolean());
+        var text = result.GetProperty("content").GetString();
+        Assert.NotNull(text);
+        Assert.DoesNotContain('\uFFFD', text);
+        Assert.Equal(new string('\u00E9', 128), text);
     }
 
     [Fact]

@@ -356,6 +356,15 @@ function pickStr(obj: Record<string, unknown> | null, ...keys: string[]): string
   return undefined;
 }
 
+function pickNum(obj: Record<string, unknown> | null, ...keys: string[]): number | undefined {
+  if (!obj) return undefined;
+  for (const k of keys) {
+    const v = obj[k];
+    if (typeof v === "number" && Number.isFinite(v)) return v;
+  }
+  return undefined;
+}
+
 /** Kept strictly for backward test compatibility; live UI reads real GET /api/v1/model-health. */
 export function deriveModelHealth(invocations: ModelInvocation[]): ModelHealthHint[] {
   const byModel = new Map<string, { fails: number; ok: number; lastStatus: string; lastCat?: string }>();
@@ -398,6 +407,7 @@ export function createAppStore(client: LiuniumClient, workspace: string, initial
   let streamAbort: AbortController | null = null;
   let pollTimer: ReturnType<typeof setInterval> | null = null;
   let lastPromptSent = "";
+  let selectToken = 0;
 
   const scopedClient = () => (state.storageId ? client.withStorageScope(state.storageId) : client);
 
@@ -433,11 +443,16 @@ export function createAppStore(client: LiuniumClient, workspace: string, initial
     const type = ev.event;
     const payload = tryParseJson(ev.data);
 
-    if (payload && typeof payload.input_tokens === "number") {
-      setState("usageInputTokens", (v) => v + (payload.input_tokens as number));
+    const usage = payload && typeof payload.usage === "object" && payload.usage !== null
+      ? (payload.usage as Record<string, unknown>)
+      : null;
+    const inputTokens = pickNum(payload, "input_tokens", "inputTokens") ?? pickNum(usage, "input_tokens", "inputTokens");
+    const outputTokens = pickNum(payload, "output_tokens", "outputTokens") ?? pickNum(usage, "output_tokens", "outputTokens");
+    if (inputTokens !== undefined) {
+      setState("usageInputTokens", (v) => v + inputTokens);
     }
-    if (payload && typeof payload.output_tokens === "number") {
-      setState("usageOutputTokens", (v) => v + (payload.output_tokens as number));
+    if (outputTokens !== undefined) {
+      setState("usageOutputTokens", (v) => v + outputTokens);
     }
 
     if (type.includes("delta")) {
@@ -547,20 +562,27 @@ export function createAppStore(client: LiuniumClient, workspace: string, initial
 
     if (type.includes("error") || type.includes("failed")) {
       setState("runStatus", "failed");
-      const msg = pickStr(payload, "message", "error") ?? ev.data.slice(0, 400);
-      const cat = pickStr(payload, "category", "code");
+      const msg = pickStr(payload, "message", "error", "safe_error_message") ?? ev.data.slice(0, 400);
+      const cat = pickStr(payload, "category", "code", "error_category");
       setState("lastError", { title: type, message: msg, category: cat, timestamp: new Date().toISOString() });
       pushTimeline({ kind: "error", title: type, text: msg, meta: payload ?? undefined });
       void refreshModelHealth();
       return;
     }
 
-    if (type === "run.completed" || type === "completed" || type === "turn.completed") {
-      setState("runStatus", "completed");
+    if (type === "answer.completed") {
+      setState("timeline", (list) => list.map((item) => (item.status === "streaming" ? { ...item, status: "done" } : item)));
+      return;
+    }
+
+    if (type === "run.completed" || type === "completed" || type === "turn.completed" || type === "done") {
+      const finishReason = pickStr(payload, "finish_reason");
+      setState("runStatus", finishReason === "cancelled" ? "cancelled" : "completed");
       setState("timeline", (list) => list.map((item) => (item.status === "streaming" ? { ...item, status: "done" } : item)));
       setState("experts", (list) => list.map((e) => (e.status === "running" ? { ...e, status: "done" } : e)));
       void refreshWorkspace();
       void refreshModelHealth();
+      return;
     }
   };
 
@@ -772,7 +794,7 @@ export function createAppStore(client: LiuniumClient, workspace: string, initial
     let projectId = state.projectId;
     let storageId = state.storageId;
     if (!projectId) {
-      const name = workspace.split("/").filter(Boolean).pop() ?? "workspace";
+      const name = workspace.split(/[\\/]/).filter(Boolean).pop() ?? "workspace";
       const proj = await client.createProject(name, workspace);
       projectId = proj.id;
       storageId = proj.storage_id ?? null;
@@ -805,22 +827,28 @@ export function createAppStore(client: LiuniumClient, workspace: string, initial
   };
 
   const switchMode = async (slug: string) => {
+    newSession();
     setState("mode", slug);
     setState("activeAgentSlug", slug === "solo" ? "coder" : slug);
-    setState("sessionId", null);
     setState("statusBanner", `Mode switched to '${slug}'.`);
   };
 
   const selectSession = async (sessionId: string) => {
+    streamAbort?.abort();
+    streamAbort = null;
     setState("sessionId", sessionId);
+    setState("activeRunId", null);
+    setState("runStatus", "idle");
     const meta = state.sessions.find((s) => s.id === sessionId);
     if (meta?.title) setState("sessionTitle", meta.title);
+    const token = ++selectToken;
     try {
       const [msgs, execs, nodes] = await Promise.all([
         scopedClient().listSessionMessages(sessionId),
         scopedClient().getSessionToolExecutions(sessionId).catch(() => []),
         scopedClient().getSessionTaskNodes(sessionId).catch(() => []),
       ]);
+      if (token !== selectToken || state.sessionId !== sessionId) return;
       setState("toolExecutions", execs);
       setState("taskNodes", nodes);
       setState(
@@ -834,6 +862,7 @@ export function createAppStore(client: LiuniumClient, workspace: string, initial
         })),
       );
     } catch (err) {
+      if (token !== selectToken) return;
       setState("lastError", { title: "load_session_failed", message: String(err), timestamp: new Date().toISOString() });
     }
   };

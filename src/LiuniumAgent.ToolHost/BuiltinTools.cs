@@ -177,7 +177,12 @@ public sealed class BuiltinTools
         {
             var sliced = Encoding.UTF8.GetBytes(content);
             var safeLen = maxBytes;
+            // Back off over continuation bytes so the cut never lands mid-sequence, then drop a
+            // trailing multi-byte lead byte whose continuations were cut away (a 2/3/4-byte lead at
+            // the very last kept position can never be complete). Without the second step the
+            // truncated content ended in U+FFFD.
             while (safeLen > 0 && (sliced[safeLen - 1] & 0xC0) == 0x80) safeLen--;
+            if (safeLen > 0 && sliced[safeLen - 1] >= 0xC0) safeLen--;
             content = Encoding.UTF8.GetString(sliced, 0, safeLen);
             truncated = true;
         }

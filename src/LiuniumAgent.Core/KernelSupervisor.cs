@@ -170,10 +170,18 @@ public sealed class KernelSupervisor : IAsyncDisposable
         process.ErrorDataReceived += (_, e) => supervisor.WriteLog("ERR", e.Data);
 
         supervisor.WriteLog("SYS", $"Starting Liunium.Api on {baseUrl} (workspace={options.WorkspaceRoot})");
-        if (!process.Start())
+        try
         {
+            if (!process.Start())
+                throw new InvalidOperationException("Failed to start Liunium.Api process.");
+        }
+        catch
+        {
+            // Process.Start can throw (missing dotnet host, permission denied). Do not leave the
+            // kernel.log StreamWriter (an exclusive file handle on Windows) or Process behind.
+            try { process.Dispose(); } catch { }
             logWriter.Dispose();
-            throw new InvalidOperationException("Failed to start Liunium.Api process.");
+            throw;
         }
 
         process.BeginOutputReadLine();

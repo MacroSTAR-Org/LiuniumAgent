@@ -338,6 +338,21 @@ public static class Program
         string workspace,
         CancellationToken ct)
     {
+        const string gatewayPort = "48730";
+        var gatewayUrl = $"http://127.0.0.1:{gatewayPort}";
+        // Electron verifies both Core and Gateway by requesting /api/v1/host-challenge and checking
+        // an HMAC proof keyed by the shared startup credential, and it only accepts endpoints on
+        // declared managed ports. The dev kernel listens on an allocated loopback port, so the
+        // desktop process must be told the real Core URL and both ports together.
+        var managedPorts = new List<string> { gatewayPort };
+        if (Uri.TryCreate(kernelUrl, UriKind.Absolute, out var kernelUri) && kernelUri.Port > 0)
+        {
+            var corePort = kernelUri.Port.ToString();
+            if (!managedPorts.Contains(corePort))
+                managedPorts.Add(corePort);
+        }
+        var managedPortsValue = string.Join(",", managedPorts);
+
         var gwDir = Path.Combine(repoRoot, "TinadecGateway");
         var desktopDir = Path.Combine(repoRoot, "apps", "desktop");
         var gwPsi = new ProcessStartInfo(bunPath)
@@ -348,13 +363,35 @@ public static class Program
         gwPsi.ArgumentList.Add("run");
         gwPsi.ArgumentList.Add("src/index.ts");
         gwPsi.Environment["TINADEC_CORE_URL"] = kernelUrl;
-        gwPsi.Environment["TINADEC_GATEWAY_PORT"] = "48730";
+        gwPsi.Environment["TINADEC_GATEWAY_PORT"] = gatewayPort;
+        gwPsi.Environment["TINADEC_GATEWAY_MODE"] = "local";
         gwPsi.Environment["TINADEC_HOST_CONTROL_TOKEN"] = hostToken;
 
         using var gwProc = Process.Start(gwPsi) ?? throw new InvalidOperationException("Failed to start TinadecGateway.");
         try
         {
-            await Task.Delay(800, ct).ConfigureAwait(false);
+            // Give the Gateway a bounded chance to answer its public health probe so Electron's
+            // first host verification does not race Bun's module loading. Falling through after
+            // the deadline still lets the desktop retry loop handle a slow cold start.
+            using (var probeHttp = new HttpClient { Timeout = TimeSpan.FromSeconds(1) })
+            {
+                var gwDeadline = DateTimeOffset.UtcNow.AddSeconds(10);
+                while (DateTimeOffset.UtcNow < gwDeadline)
+                {
+                    ct.ThrowIfCancellationRequested();
+                    try
+                    {
+                        using var resp = await probeHttp.GetAsync($"{gatewayUrl}/api/v1/health", ct).ConfigureAwait(false);
+                        if (resp.IsSuccessStatusCode) break;
+                    }
+                    catch (HttpRequestException) { }
+                    catch (TaskCanceledException) when (!ct.IsCancellationRequested) { }
+                    if (gwProc.HasExited)
+                        throw new InvalidOperationException($"TinadecGateway exited before becoming ready (code {gwProc.ExitCode}).");
+                    await Task.Delay(150, ct).ConfigureAwait(false);
+                }
+            }
+
             var deskPsi = new ProcessStartInfo(bunPath)
             {
                 WorkingDirectory = desktopDir,
@@ -362,7 +399,13 @@ public static class Program
             };
             deskPsi.ArgumentList.Add("run");
             deskPsi.ArgumentList.Add("dev");
-            deskPsi.Environment["TINADEC_GATEWAY_URL"] = "http://127.0.0.1:48730";
+            deskPsi.Environment["TINADEC_GATEWAY_URL"] = gatewayUrl;
+            // Electron needs the same credential the Gateway and Core were started with to verify
+            // their HMAC identity. Without it the desktop generates a fresh token of its own and
+            // every proof is rejected. It also needs the allocated Core URL and managed port set.
+            deskPsi.Environment["TINADEC_HOST_CONTROL_TOKEN"] = hostToken;
+            deskPsi.Environment["TINADEC_CORE_URL"] = kernelUrl;
+            deskPsi.Environment["TINADEC_MANAGED_API_PORTS"] = managedPortsValue;
             deskPsi.Environment["LIUNIUM_WORKSPACE"] = workspace;
             using var deskProc = Process.Start(deskPsi) ?? throw new InvalidOperationException("Failed to start Electron desktop.");
             await deskProc.WaitForExitAsync(ct).ConfigureAwait(false);

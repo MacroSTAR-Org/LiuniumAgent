@@ -37,7 +37,11 @@ public static class Program
         }
 
         var workspaceRoot = Environment.CurrentDirectory;
+        // The kernel (Liunium.Tools.ToolHostEnvironment.AdditionalReadRootsVariable) publishes extra
+        // read-only roots as TINADEC_TOOLS_READ_ROOTS. TINADEC_TOOLS_ADDITIONAL_READ_ROOTS is honoured
+        // as a legacy alias so older host builds keep working.
         var additionalReadRoots = ParseAdditionalReadRoots(
+            Environment.GetEnvironmentVariable("TINADEC_TOOLS_READ_ROOTS"),
             Environment.GetEnvironmentVariable("TINADEC_TOOLS_ADDITIONAL_READ_ROOTS"));
 
         var guard = new PathGuard(workspaceRoot, additionalReadRoots);
@@ -122,9 +126,18 @@ public static class Program
         }
     }
 
-    private static string[] ParseAdditionalReadRoots(string? raw)
+    private static string[] ParseAdditionalReadRoots(params string?[] rawValues)
     {
-        if (string.IsNullOrWhiteSpace(raw)) return [];
-        return raw.Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        var roots = new List<string>();
+        foreach (var raw in rawValues)
+        {
+            if (string.IsNullOrWhiteSpace(raw)) continue;
+            foreach (var entry in raw.Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+            {
+                if (!roots.Contains(entry, StringComparer.Ordinal))
+                    roots.Add(entry);
+            }
+        }
+        return roots.ToArray();
     }
 }

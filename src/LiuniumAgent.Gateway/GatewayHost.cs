@@ -1,5 +1,3 @@
-using System.Net;
-using System.Net.Sockets;
 using System.Security.Cryptography;
 using System.Text;
 using LiuniumAgent.Core;
@@ -40,10 +38,14 @@ public sealed class GatewayHost : IAsyncDisposable
 
     public static async Task<GatewayHost> StartAsync(GatewayOptions options, CancellationToken ct = default)
     {
-        var port = options.Port > 0 ? options.Port : AllocateFreeLoopbackPort();
+        // Bind port 0 when the caller did not pin a port and let Kestrel report the port it actually
+        // got. Probing for a free port with a throwaway TcpListener and closing it again (the previous
+        // behaviour) left a TOCTOU window in which another process could steal the port before
+        // Kestrel bound it, which failed gateway startup with "address already in use".
+        var requestedPort = options.Port > 0 ? options.Port : 0;
         var builder = WebApplication.CreateSlimBuilder();
         builder.Logging.ClearProviders();
-        builder.WebHost.UseUrls($"http://127.0.0.1:{port}");
+        builder.WebHost.UseUrls($"http://127.0.0.1:{requestedPort}");
 
         var app = builder.Build();
         app.UseWebSockets(new WebSocketOptions { KeepAliveInterval = TimeSpan.FromSeconds(15) });
@@ -152,6 +154,8 @@ public sealed class GatewayHost : IAsyncDisposable
             }
             catch (ToolBoundaryException ex) { return Results.Json(new { code = ex.Code, message = ex.Message }, statusCode: 403); }
             catch (DirectoryNotFoundException ex) { return Results.Json(new { code = "not_found", message = ex.Message }, statusCode: 404); }
+            catch (NotSupportedException ex) { return Results.Json(new { code = "pty_unsupported", message = ex.Message }, statusCode: 501); }
+            catch (InvalidOperationException ex) { return Results.Json(new { code = "pty_backend_unavailable", message = ex.Message }, statusCode: 503); }
         });
 
         app.MapGet("/client/v1/pty", (string? session_id) => Results.Ok(pty.List(session_id)));
@@ -245,7 +249,31 @@ public sealed class GatewayHost : IAsyncDisposable
         });
 
         await app.StartAsync(ct).ConfigureAwait(false);
-        return new GatewayHost(app, pty, proxyHttp, port);
+        var boundPort = ResolveBoundPort(app, requestedPort);
+        return new GatewayHost(app, pty, proxyHttp, boundPort);
+    }
+
+    private static int ResolveBoundPort(WebApplication app, int requestedPort)
+    {
+        if (requestedPort > 0)
+            return requestedPort;
+
+        try
+        {
+            // Kestrel replaces a "port 0" address with the port it actually bound once the server
+            // starts, and the addresses feature is what app.Urls reads.
+            foreach (var url in app.Urls)
+            {
+                if (Uri.TryCreate(url, UriKind.Absolute, out var uri) && uri.Port > 0)
+                    return uri.Port;
+            }
+        }
+        catch
+        {
+            // Fall through: the caller still gets the requested port.
+        }
+
+        return requestedPort;
     }
 
     private static bool FixedEquals(string provided, byte[] expectedBytes)
@@ -253,15 +281,6 @@ public sealed class GatewayHost : IAsyncDisposable
         var providedBytes = Encoding.UTF8.GetBytes(provided);
         return providedBytes.Length == expectedBytes.Length
                && CryptographicOperations.FixedTimeEquals(providedBytes, expectedBytes);
-    }
-
-    private static int AllocateFreeLoopbackPort()
-    {
-        using var listener = new TcpListener(IPAddress.Loopback, 0);
-        listener.Start();
-        var port = ((IPEndPoint)listener.LocalEndpoint).Port;
-        listener.Stop();
-        return port;
     }
 
     public async ValueTask DisposeAsync()

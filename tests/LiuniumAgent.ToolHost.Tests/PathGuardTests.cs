@@ -182,4 +182,37 @@ public sealed class PathGuardTests : IDisposable
         var resolved = guard.ResolveWritePath("inside-link.txt");
         Assert.Equal(PathGuard.CanonicalizePath(insideTarget), resolved);
     }
+
+    [Fact]
+    public void AllowsForwardSlashWorkspaceRoot_AndNormalizesCanonicalSpelling()
+    {
+        // On Windows a workspace root supplied with alternate separators (as config/env values and
+        // the kernel's execution_context frequently are) used to keep '/' in the canonical root while
+        // resolved children used '\', so every in-workspace path failed the prefix check.
+        var forwardSlashRoot = _root.Replace('\\', '/');
+        var guard = new PathGuard(forwardSlashRoot);
+
+        var resolved = guard.ResolveWritePath("src/app/hello.txt");
+        Assert.StartsWith(guard.WorkspaceRoot, resolved, StringComparison.OrdinalIgnoreCase);
+        Assert.Equal("src/app/hello.txt", guard.ToDisplayRelative(resolved));
+
+        if (OperatingSystem.IsWindows())
+        {
+            Assert.DoesNotContain('/', guard.WorkspaceRoot);
+            Assert.DoesNotContain('/', resolved);
+        }
+
+        // The boundary still holds for the re-spelled root.
+        var ex = Assert.Throws<ToolBoundaryException>(() => guard.ResolveWritePath("../outside.txt"));
+        Assert.Equal("path_out_of_bounds", ex.Code);
+    }
+
+    [Fact]
+    public void ForwardSlashAbsolutePathInsideWorkspace_IsAccepted()
+    {
+        var guard = new PathGuard(_root);
+        var absolute = Path.Combine(_root, "nested", "file.txt").Replace('\\', '/');
+        var resolved = guard.ResolveWritePath(absolute);
+        Assert.Equal("nested/file.txt", guard.ToDisplayRelative(resolved));
+    }
 }

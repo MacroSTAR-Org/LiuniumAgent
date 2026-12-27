@@ -38,6 +38,13 @@ public static class AgentPaths
             if (full == "/tmp") return "/private/tmp";
             if (full.StartsWith("/tmp/", StringComparison.Ordinal)) return "/private" + full;
         }
+
+        // Never trim the filesystem root itself: "C:\" -> "C:" and "/" -> "" are not valid
+        // canonical spellings (a bare drive letter resolves against the current directory).
+        var root = Path.GetPathRoot(full);
+        if (!string.IsNullOrEmpty(root) && string.Equals(full, root, StringComparison.Ordinal))
+            return full;
+
         return full.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
     }
 

@@ -67,3 +67,52 @@ test('an isolated host accepts only its declared Core/Gateway ports', async () =
     /managed local/,
   );
 });
+
+test('a development Core on an allocated loopback port verifies only with its URL and port declared', async () => {
+  const calls = [];
+  const fetchImpl = async url => {
+    const request = new URL(url);
+    const role = request.port === '53001' ? 'core' : 'gateway';
+    const value = request.searchParams.get('nonce');
+    calls.push(role);
+    return Response.json({ role, nonce: value, proof: proof(role, token, value) });
+  };
+  const managed = {
+    TINADEC_CORE_URL: 'http://127.0.0.1:53001',
+    TINADEC_GATEWAY_URL: 'http://127.0.0.1:48730',
+    TINADEC_MANAGED_API_PORTS: '48730,53001',
+  };
+  assert.equal(await verifyManagedHost(token, { fetchImpl, environment: managed }), true);
+  assert.deepEqual(calls.sort(), ['core', 'gateway']);
+
+  // Without the allocated port declared, verification refuses the Core endpoint before sending
+  // any request to it: this is what made a CLI-launched desktop fall back to the fixed 48731
+  // default and fail.
+  calls.length = 0;
+  const undeclared = {
+    TINADEC_CORE_URL: 'http://127.0.0.1:53001',
+    TINADEC_GATEWAY_URL: 'http://127.0.0.1:48730',
+  };
+  await assert.rejects(
+    verifyManagedHost(token, { fetchImpl, environment: undeclared }),
+    error => error.code === 'host_endpoint_invalid',
+  );
+  assert.equal(calls.includes('core'), false);
+});
+
+test('a desktop host that invents its own credential rejects the host proof', async () => {
+  const environment = {
+    TINADEC_CORE_URL: 'http://127.0.0.1:48731',
+    TINADEC_GATEWAY_URL: 'http://127.0.0.1:48730',
+  };
+  const fetchImpl = async url => {
+    const request = new URL(url);
+    const role = request.port === '48731' ? 'core' : 'gateway';
+    const value = request.searchParams.get('nonce');
+    return Response.json({ role, nonce: value, proof: proof(role, token, value) });
+  };
+  await assert.rejects(
+    verifyManagedHost('c'.repeat(43), { fetchImpl, environment }),
+    error => error.code === 'host_identity_rejected',
+  );
+});

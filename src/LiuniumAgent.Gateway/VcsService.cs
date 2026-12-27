@@ -314,9 +314,10 @@ public sealed class VcsService
         psi.Environment.Remove("TINADEC_HOST_CONTROL_TOKEN");
         psi.Environment.Remove("LIUNIUM_MAGPIE_API_KEY");
 
+        Process? proc = null;
         try
         {
-            using var proc = Process.Start(psi);
+            proc = Process.Start(psi);
             if (proc is null) return (-1, "", "Failed to spawn git");
 
             using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
@@ -328,7 +329,19 @@ public sealed class VcsService
         }
         catch (Exception ex)
         {
+            // A timed-out/cancelled git invocation must not leave an orphaned git process (and a
+            // discarded Process handle) behind: kill the tree before unwinding.
+            try
+            {
+                if (proc is { HasExited: false })
+                    proc.Kill(entireProcessTree: true);
+            }
+            catch { }
             return (-1, "", ex.Message);
+        }
+        finally
+        {
+            try { proc?.Dispose(); } catch { }
         }
     }
 }

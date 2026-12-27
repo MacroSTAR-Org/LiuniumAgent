@@ -181,6 +181,18 @@ public sealed class PtyManager : IAsyncDisposable
 
     public PtySessionInfoDto Create(CreatePtyRequestDto req)
     {
+        // The bridge is a POSIX openpty/pty.fork script driven through python3. On Windows there is
+        // neither python3 nor a pty module (ConPTY is not wired up), so spawning it either throws
+        // Win32Exception ("cannot find the file") or silently produces an already-dead session.
+        // Fail loudly and deterministically instead of returning an unusable terminal handle.
+        if (OperatingSystem.IsWindows())
+        {
+            throw new NotSupportedException(
+                "Interactive PTY sessions require a POSIX platform (Linux/macOS): the terminal bridge uses " +
+                "openpty/pty.fork via python3. Windows ConPTY support is not implemented; use the run_command " +
+                "or shell tool for non-interactive commands.");
+        }
+
         var cwd = string.IsNullOrWhiteSpace(req.Cwd)
             ? _guard.WorkspaceRoot
             : _guard.ResolveReadPath(req.Cwd);
@@ -215,7 +227,19 @@ public sealed class PtyManager : IAsyncDisposable
         psi.Environment.Remove("TINADEC_HOST_CONTROL_TOKEN");
         psi.Environment.Remove("LIUNIUM_MAGPIE_API_KEY");
 
-        var proc = Process.Start(psi) ?? throw new InvalidOperationException("Failed to start PTY bridge process.");
+        Process proc;
+        try
+        {
+            proc = Process.Start(psi) ?? throw new InvalidOperationException("Failed to start PTY bridge process.");
+        }
+        catch (System.ComponentModel.Win32Exception ex)
+        {
+            // Surfaces as an actionable message instead of a bare OS error when python3 is missing.
+            throw new InvalidOperationException(
+                $"Unable to start the PTY bridge: 'python3' could not be launched ({ex.Message}). " +
+                "Install python3 or use the run_command/shell tool.", ex);
+        }
+
         var handle = new PtySessionHandle(id, req.SessionId, Path.GetFileName(shell), cwd, cols, rows, proc);
         _sessions[id] = handle;
         return handle.ToDto();
@@ -268,6 +292,7 @@ public sealed class PtyManager : IAsyncDisposable
         private const int MaxScrollbackBytes = 64 * 1024;
 
         private readonly Process _process;
+        private readonly int _pid;
         private readonly Stream _inStream;
         private readonly Stream _outStream;
         private readonly SemaphoreSlim _writeLock = new(1, 1);
@@ -297,6 +322,9 @@ public sealed class PtyManager : IAsyncDisposable
             _cols = cols;
             _rows = rows;
             _process = process;
+            // Cached at construction: reading Process.Id after DisposeAsync throws
+            // InvalidOperationException, which turned a concurrent GET /pty into a 500.
+            _pid = process.Id;
             _inStream = process.StandardInput.BaseStream;
             _outStream = process.StandardOutput.BaseStream;
             _readLoop = Task.Run(ReadFramesAsync);
@@ -307,7 +335,7 @@ public sealed class PtyManager : IAsyncDisposable
         {
             lock (_stateLock)
             {
-                return new PtySessionInfoDto(Id, SessionId, Title, Cwd, _cols, _rows, _process.Id, _alive, _exitCode, Title);
+                return new PtySessionInfoDto(Id, SessionId, Title, Cwd, _cols, _rows, _pid, _alive, _exitCode, Title);
             }
         }
 

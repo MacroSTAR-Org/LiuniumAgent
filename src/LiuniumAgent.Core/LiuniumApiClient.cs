@@ -103,7 +103,11 @@ public sealed class LiuniumApiClient : IDisposable
     public const string HostControlHeader = "X-Tinadec-Host-Control";
     public const string StorageScopeHeader = "X-Tinadec-Storage-Id";
 
+    /// <summary>Per-request timeout for non-streaming calls. Streaming calls are unbounded.</summary>
+    private static readonly TimeSpan DefaultRequestTimeout = TimeSpan.FromSeconds(120);
+
     private readonly HttpClient _http;
+    private readonly bool _ownsHttpClient;
     private readonly string _baseUrl;
     private readonly string? _hostToken;
     private readonly string? _defaultStorageId;
@@ -114,7 +118,11 @@ public sealed class LiuniumApiClient : IDisposable
     {
         _baseUrl = baseUrl.TrimEnd('/');
         _hostToken = hostControlToken;
-        _http = httpClient ?? new HttpClient { Timeout = TimeSpan.FromSeconds(120) };
+        // The timeout is applied per non-streaming request instead of on HttpClient itself, because
+        // HttpClient.Timeout also runs while response content is being streamed and would silently
+        // terminate long-lived SSE run streams.
+        _ownsHttpClient = httpClient is null;
+        _http = httpClient ?? new HttpClient { Timeout = Timeout.InfiniteTimeSpan };
         _defaultStorageId = defaultStorageId;
     }
 
@@ -138,38 +146,45 @@ public sealed class LiuniumApiClient : IDisposable
         return req;
     }
 
+    private async Task<HttpResponseMessage> SendBoundedAsync(HttpRequestMessage req, CancellationToken ct)
+    {
+        using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        timeoutCts.CancelAfter(DefaultRequestTimeout);
+        return await _http.SendAsync(req, timeoutCts.Token).ConfigureAwait(false);
+    }
+
     public async Task<JsonElement> GetJsonAsync(string path, CancellationToken ct = default)
     {
         using var req = CreateRequest(HttpMethod.Get, path);
-        using var resp = await _http.SendAsync(req, ct).ConfigureAwait(false);
+        using var resp = await SendBoundedAsync(req, ct).ConfigureAwait(false);
         return await ReadJsonOrThrowAsync(resp, ct).ConfigureAwait(false);
     }
 
     public async Task<JsonElement> PostJsonAsync(string path, object? body = null, CancellationToken ct = default)
     {
         using var req = CreateRequest(HttpMethod.Post, path, body);
-        using var resp = await _http.SendAsync(req, ct).ConfigureAwait(false);
+        using var resp = await SendBoundedAsync(req, ct).ConfigureAwait(false);
         return await ReadJsonOrThrowAsync(resp, ct).ConfigureAwait(false);
     }
 
     public async Task<JsonElement> PutJsonAsync(string path, object? body = null, string? ifMatch = null, CancellationToken ct = default, string? idempotencyKey = null)
     {
         using var req = CreateRequest(HttpMethod.Put, path, body, ifMatch, idempotencyKey: idempotencyKey);
-        using var resp = await _http.SendAsync(req, ct).ConfigureAwait(false);
+        using var resp = await SendBoundedAsync(req, ct).ConfigureAwait(false);
         return await ReadJsonOrThrowAsync(resp, ct).ConfigureAwait(false);
     }
 
     public async Task<JsonElement> PatchJsonAsync(string path, object? body = null, string? ifMatch = null, CancellationToken ct = default)
     {
         using var req = CreateRequest(HttpMethod.Patch, path, body, ifMatch);
-        using var resp = await _http.SendAsync(req, ct).ConfigureAwait(false);
+        using var resp = await SendBoundedAsync(req, ct).ConfigureAwait(false);
         return await ReadJsonOrThrowAsync(resp, ct).ConfigureAwait(false);
     }
 
     public async Task DeleteAsync(string path, string? ifMatch = null, CancellationToken ct = default)
     {
         using var req = CreateRequest(HttpMethod.Delete, path, ifMatch: ifMatch);
-        using var resp = await _http.SendAsync(req, ct).ConfigureAwait(false);
+        using var resp = await SendBoundedAsync(req, ct).ConfigureAwait(false);
         if (!resp.IsSuccessStatusCode)
         {
             var raw = await resp.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
@@ -432,6 +447,8 @@ public sealed class LiuniumApiClient : IDisposable
         if (afterSeq.HasValue)
             req.Headers.TryAddWithoutValidation("Last-Event-ID", afterSeq.Value.ToString());
 
+        // No client-side request timeout here: an SSE run stream legitimately lives for the whole run.
+        // Cancellation (run end, user abort) is driven by the caller's token.
         using var resp = await _http.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false);
         if (!resp.IsSuccessStatusCode)
         {
@@ -531,7 +548,13 @@ public sealed class LiuniumApiClient : IDisposable
         return doc.RootElement.Clone();
     }
 
-    public void Dispose() => _http.Dispose();
+    public void Dispose()
+    {
+        // Only dispose the transport when this instance created it: injected clients and
+        // WithStorageScope siblings share one HttpClient and must stay usable after a sibling is disposed.
+        if (_ownsHttpClient)
+            _http.Dispose();
+    }
 }
 
 public sealed class LiuniumApiException : Exception

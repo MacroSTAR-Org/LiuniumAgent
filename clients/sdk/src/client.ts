@@ -401,9 +401,18 @@ export class LiuniumClient {
     }
   }
 
-  deleteProvider(providerId: string, force = true, signal?: AbortSignal) {
-    const suffix = force ? "?force=true" : "";
-    return this.requestJson<unknown>("DELETE", `/api/v1/model-providers/${encodeURIComponent(providerId)}${suffix}`, undefined, undefined, signal);
+  async deleteProvider(providerId: string, force = true, signal?: AbortSignal): Promise<unknown> {
+    const path = `/api/v1/model-providers/${encodeURIComponent(providerId)}${force ? "?force=true" : ""}`;
+    try {
+      return await this.requestJson<unknown>("DELETE", path, undefined, undefined, signal);
+    } catch (err) {
+      if (err instanceof LiuniumApiError && (err.status === 412 || err.status === 428)) {
+        const providers = await this.listProviders(signal);
+        const existing = providers.find((p) => p.id === providerId);
+        return this.requestJson<unknown>("DELETE", path, undefined, { "If-Match": `"${existing?.revision ?? 0}"` }, signal);
+      }
+      throw err;
+    }
   }
 
   probeProvider(providerId: string, model?: string, signal?: AbortSignal) {
@@ -461,7 +470,13 @@ export class LiuniumClient {
   }
 
   previewModelResolution(input: { purpose: string; session_id?: string; agent_slug?: string }, signal?: AbortSignal) {
-    return this.requestJson<Record<string, unknown>>("POST", "/api/v1/model-resolution/preview", input, undefined, signal);
+    return this.requestJson<Record<string, unknown>>(
+      "POST",
+      "/api/v1/model-resolution/preview",
+      { strategy: { kind: "route", route_purpose: input.purpose } },
+      undefined,
+      signal,
+    );
   }
 
   async listRoutes(signal?: AbortSignal): Promise<ModelRoute[]> {
@@ -497,7 +512,13 @@ export class LiuniumClient {
   }
 
   setSkillEnabled(skillId: string, enabled: boolean, signal?: AbortSignal) {
-    return this.requestJson<unknown>("PUT", `/api/v1/tools/skills/${encodeURIComponent(skillId)}`, { enabled }, undefined, signal);
+    return this.requestJson<unknown>(
+      "PATCH",
+      `/api/v1/tools/skills/${encodeURIComponent(skillId)}/enabled`,
+      { enabled },
+      undefined,
+      signal,
+    );
   }
 
   async listMcpServers(signal?: AbortSignal): Promise<McpServer[]> {

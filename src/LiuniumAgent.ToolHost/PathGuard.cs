@@ -144,7 +144,10 @@ public sealed class PathGuard
         if (Path.IsPathRooted(rawPath))
         {
             var root = Path.GetPathRoot(rawPath) ?? string.Empty;
-            current = TrimTrailingSeparators(root);
+            // Root spells such as "C:/" keep the alternate separator verbatim, while every segment
+            // later gets combined with the native separator. Normalize the root so the canonical
+            // result (and every StartsWith root comparison) uses one separator spelling.
+            current = NormalizeSeparators(TrimTrailingSeparators(root));
             relativePart = rawPath[root.Length..];
         }
 
@@ -248,6 +251,19 @@ public sealed class PathGuard
             return path;
 
         return path.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+    }
+
+    /// <summary>
+    /// Rewrites alternate directory separators ('/' on Windows) to the native separator so that
+    /// canonical paths always use a single spelling. Path.Combine preserves whatever separator the
+    /// root already carries, which otherwise made forward-slash workspace roots reject every child path.
+    /// </summary>
+    private static string NormalizeSeparators(string path)
+    {
+        if (Path.DirectorySeparatorChar == Path.AltDirectorySeparatorChar)
+            return path;
+
+        return path.Replace(Path.AltDirectorySeparatorChar, Path.DirectorySeparatorChar);
     }
 }
 
